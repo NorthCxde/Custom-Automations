@@ -5943,6 +5943,14 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isButton()) {
+        if (interaction.customId === 'quota_quests') {
+            const quotaCommand = client.slashCommands.get('quota');
+            if (quotaCommand && typeof quotaCommand.handleButton === 'function') {
+                const handled = await quotaCommand.handleButton({ client, interaction });
+                if (handled) return;
+            }
+        }
+
         if (interaction.customId.startsWith('sections_demo:')) {
             const sectionsCommand = client.slashCommands.get('sections');
             if (sectionsCommand && typeof sectionsCommand.handleButton === 'function') {

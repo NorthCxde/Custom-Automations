@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const stats = require('../commands/stats');
 const quota = require('../commands/quota');
 const { buildSummaryEmbed } = require('../commands/summary');
+const { ComponentType, MessageFlags } = require('discord.js');
 
 const guildId = 'guild';
 const moderatorId = '123456789012345678';
@@ -33,8 +34,41 @@ async function quotaDescription(client, id = moderatorId) {
             reply: async payload => { response = payload; }
         }
     });
-    return response.embeds[0].toJSON().description;
+    return response.components[0].toJSON().components[1].components[0].content;
 }
+
+test('/quota displays its existing statistics in a private component with a Quests button', async () => {
+    const client = fixture({ [moderatorId]: 6, [otherId]: 94 });
+    let response;
+    await quota.executeInteraction({
+        client,
+        interaction: {
+            guild: { id: guildId }, user: { id: moderatorId },
+            reply: async payload => { response = payload; }
+        }
+    });
+    assert.equal(response.flags, MessageFlags.Ephemeral | MessageFlags.IsComponentsV2);
+    const container = response.components[0].toJSON();
+    assert.equal(container.type, ComponentType.Container);
+    assert.match(container.components[0].content, /^## Your quota standing — /);
+    const section = container.components[1];
+    assert.equal(section.type, ComponentType.Section);
+    assert.equal(section.components[0].content, [
+        'Bans this month: **6**',
+        'Total bans (all mods): **100**',
+        'Your share: **6.0%** (quota: 6%)',
+        '',
+        '✅ Above quota (6.0%)'
+    ].join('\n'));
+    assert.equal(section.accessory.custom_id, 'quota_quests');
+    assert.equal(section.accessory.label, 'Quests');
+    let buttonResponse;
+    assert.equal(await quota.handleButton({ interaction: {
+        customId: 'quota_quests',
+        reply: async payload => { buttonResponse = payload; }
+    } }), true);
+    assert.deepEqual(buttonResponse, { content: 'Coming Soon', flags: MessageFlags.Ephemeral });
+});
 
 test('six percent passes consistently across stats, quota and summary without changing saved progress', async () => {
     const client = fixture({ [moderatorId]: 6, [otherId]: 88, [traineeId]: 6 });

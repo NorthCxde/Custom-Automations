@@ -1,4 +1,7 @@
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
+const {
+    SlashCommandBuilder, EmbedBuilder, MessageFlags, ContainerBuilder, SectionBuilder,
+    TextDisplayBuilder, ButtonBuilder, ButtonStyle
+} = require('discord.js');
 const statsCommand = require('./stats');
 
 function buildQuotaEmbed(client, guildId, user, logs) {
@@ -43,9 +46,28 @@ module.exports = {
         if (!interaction.guild) {
             return interaction.reply({ content: 'This command must be used in a server.', flags: MessageFlags.Ephemeral });
         }
+        const embed = buildQuotaEmbed(client, interaction.guild.id, interaction.user, client.getModLogs(interaction.guild.id)).toJSON();
+        const container = new ContainerBuilder()
+            .setAccentColor(embed.color)
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${embed.title}`))
+            .addSectionComponents(
+                new SectionBuilder()
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(embed.description))
+                    .setButtonAccessory(
+                        new ButtonBuilder()
+                            .setCustomId('quota_quests')
+                            .setLabel('Quests')
+                            .setStyle(ButtonStyle.Secondary)
+                    )
+            );
         return interaction.reply({
-            embeds: [buildQuotaEmbed(client, interaction.guild.id, interaction.user, client.getModLogs(interaction.guild.id))],
-            flags: MessageFlags.Ephemeral
+            components: [container],
+            flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
         });
+    },
+    async handleButton({ interaction }) {
+        if (interaction.customId !== 'quota_quests') return false;
+        await interaction.reply({ content: 'Coming Soon', flags: MessageFlags.Ephemeral });
+        return true;
     }
 };
