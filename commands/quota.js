@@ -6,7 +6,7 @@ const statsCommand = require('./stats');
 
 const BANS_PER_PAGE = 20;
 
-function buildMonthlyBansPayload(client, guildId, moderatorId, year, month, page) {
+async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month, page) {
     const date = new Date(Date.UTC(year, month - 1, 15, 12));
     const { start, end } = statsCommand.getMonthRange(date);
     const bans = client.getModLogs(guildId)
@@ -19,8 +19,41 @@ function buildMonthlyBansPayload(client, guildId, moderatorId, year, month, page
         .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
     const totalPages = Math.max(1, Math.ceil(bans.length / BANS_PER_PAGE));
     page = Math.max(0, Math.min(page, totalPages - 1));
-    const lines = bans.slice(page * BANS_PER_PAGE, (page + 1) * BANS_PER_PAGE)
-        .map(entry => `🔨 <t:${Math.floor(new Date(entry.timestamp).getTime() / 1000)}:R> · \`${String(entry.userId || 'Unknown ID').replace(/`/g, '')}\``);
+    const pageBans = bans.slice(page * BANS_PER_PAGE, (page + 1) * BANS_PER_PAGE);
+    const missingIds = [...new Set(pageBans
+        .filter(entry => !/^[A-Za-z0-9_]{3,20}$/.test(String(entry.userTag || ''))
+            || String(entry.userTag) === String(entry.userId))
+        .map(entry => String(entry.userId || ''))
+        .filter(id => /^\d+$/.test(id) && Number.isSafeInteger(Number(id))))];
+    const usernames = new Map();
+    let lookupFailed = false;
+    if (missingIds.length) {
+        try {
+            const response = await fetch('https://users.roblox.com/v1/users', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userIds: missingIds.map(Number), excludeBannedUsers: false }),
+                signal: AbortSignal.timeout(8000)
+            });
+            if (!response.ok) throw new Error(`Roblox returned HTTP ${response.status}`);
+            const body = await response.json();
+            if (!Array.isArray(body.data)) throw new Error('Roblox returned an invalid user list');
+            for (const user of body.data) {
+                if (missingIds.includes(String(user.id)) && /^[A-Za-z0-9_]{3,20}$/.test(user.name || '')) {
+                    usernames.set(String(user.id), user.name);
+                }
+            }
+        } catch (error) {
+            lookupFailed = true;
+            console.error('Failed to resolve monthly ban usernames:', error);
+        }
+    }
+    const lines = pageBans.map(entry => {
+        const id = String(entry.userId || 'Unknown ID').replace(/`/g, '');
+        const tag = String(entry.userTag || '');
+        const name = /^[A-Za-z0-9_]{3,20}$/.test(tag) && tag !== id ? tag : usernames.get(id);
+        return `🔨 <t:${Math.floor(new Date(entry.timestamp).getTime() / 1000)}:R> · \`${id}\` · \`${name ? `@${name}` : 'Username unavailable'}\``;
+    });
     const monthLabel = date.toLocaleDateString('en-US', {
         month: 'long', year: 'numeric', timeZone: 'America/New_York'
     });
@@ -28,7 +61,7 @@ function buildMonthlyBansPayload(client, guildId, moderatorId, year, month, page
         .setColor(0x36393f)
         .setTitle(`Recent actions — ${monthLabel}`)
         .setDescription(lines.length ? lines.join('\n') : 'No logged bans for this month.')
-        .setFooter({ text: `Page ${page + 1}/${totalPages} · Logged bans: ${bans.length}` });
+        .setFooter({ text: `Page ${page + 1}/${totalPages} · Logged bans: ${bans.length}${lookupFailed ? ' · Username lookup failed' : ''}` });
     const components = totalPages > 1 ? [
         new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId(`quota_bans_page:${moderatorId}:${year}:${month}:${Math.max(0, page - 1)}`)
@@ -40,8 +73,7 @@ function buildMonthlyBansPayload(client, guildId, moderatorId, year, month, page
     return { embeds: [embed], components };
 }
 
-function buildQuotaEmbed(client, guildId, user, logs) {
-    const now = new Date();
+function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const { counts, totalBans } = statsCommand.getModeratorBanCounts(client, guildId, logs, now);
     const userBans = counts.get(String(user.id)) || 0;
     const share = totalBans > 0 ? (userBans / totalBans) * 100 : 0;
@@ -82,13 +114,16 @@ module.exports = {
         if (!interaction.guild) {
             return interaction.reply({ content: 'This command must be used in a server.', flags: MessageFlags.Ephemeral });
         }
-        const embed = buildQuotaEmbed(client, interaction.guild.id, interaction.user, client.getModLogs(interaction.guild.id)).toJSON();
+        const now = new Date();
+        const embed = buildQuotaEmbed(client, interaction.guild.id, interaction.user, client.getModLogs(interaction.guild.id), now).toJSON();
+        const [details, standing] = embed.description.split('\n\n');
+        const monthName = now.toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' });
         const container = new ContainerBuilder()
             .setAccentColor(embed.color)
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${embed.title}`))
             .addSectionComponents(
                 new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(embed.description))
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(details))
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId('quota_quests')
@@ -98,11 +133,11 @@ module.exports = {
             )
             .addSectionComponents(
                 new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent('View your logged bans this month.'))
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(standing))
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId('quota_recent_bans')
-                            .setLabel('Recent Bans')
+                            .setLabel(`${monthName} Bans`)
                             .setStyle(ButtonStyle.Secondary)
                     )
             );
@@ -122,8 +157,9 @@ module.exports = {
                 return true;
             }
             const { year, month } = statsCommand.getMonthRange();
-            const payload = buildMonthlyBansPayload(client, interaction.guildId, interaction.user.id, year, month + 1, 0);
-            await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            const payload = await buildMonthlyBansPayload(client, interaction.guildId, interaction.user.id, year, month + 1, 0);
+            await interaction.editReply(payload);
             return true;
         }
         const match = /^quota_bans_page:(\d+):(\d{4}):(\d{1,2}):(\d+)$/.exec(interaction.customId);
@@ -136,7 +172,8 @@ module.exports = {
             await interaction.reply({ content: 'This ban list is unavailable for you.', flags: MessageFlags.Ephemeral });
             return true;
         }
-        await interaction.update(buildMonthlyBansPayload(client, interaction.guildId, moderatorId, year, month, page));
+        await interaction.deferUpdate();
+        await interaction.editReply(await buildMonthlyBansPayload(client, interaction.guildId, moderatorId, year, month, page));
         return true;
     }
 };

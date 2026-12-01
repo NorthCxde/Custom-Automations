@@ -34,7 +34,8 @@ async function quotaDescription(client, id = moderatorId) {
             reply: async payload => { response = payload; }
         }
     });
-    return response.components[0].toJSON().components[1].components[0].content;
+    const components = response.components[0].toJSON().components;
+    return `${components[1].components[0].content}\n\n${components[2].components[0].content}`;
 }
 
 test('/quota displays its existing statistics in a private component with a Quests button', async () => {
@@ -56,14 +57,14 @@ test('/quota displays its existing statistics in a private component with a Ques
     assert.equal(section.components[0].content, [
         'Bans this month: **6**',
         'Total bans (all mods): **100**',
-        'Your share: **6.0%** (quota: 6%)',
-        '',
-        '✅ Above quota (6.0%)'
+        'Your share: **6.0%** (quota: 6%)'
     ].join('\n'));
+    assert.equal(container.components[2].components[0].content, '✅ Above quota (6.0%)');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
-    assert.equal(container.components[2].accessory.label, 'Recent Bans');
+    const monthName = new Date().toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' });
+    assert.equal(container.components[2].accessory.label, `${monthName} Bans`);
     let buttonResponse;
     assert.equal(await quota.handleButton({ interaction: {
         customId: 'quota_quests',
@@ -79,7 +80,7 @@ test('Recent Bans privately shows only the users logged Trello bans this Eastern
         moderatorId, source: 'trello_blacklist', action: 'ban', blacklistType: 'TB Duels Blacklist'
     };
     for (let index = 0; index < 23; index++) {
-        client.logs.push({ ...base, userId: String(1000 + index), timestamp: new Date(start + index * 1000).toISOString() });
+        client.logs.push({ ...base, userId: String(1000 + index), userTag: `Player${index}`, timestamp: new Date(start + index * 1000).toISOString() });
     }
     client.logs.push(
         { ...base, userId: 'old', timestamp: new Date(start - 1).toISOString() },
@@ -91,12 +92,12 @@ test('Recent Bans privately shows only the users logged Trello bans this Eastern
     let response;
     await quota.handleButton({ client, interaction: {
         customId: 'quota_recent_bans', guildId, user: { id: moderatorId },
-        reply: async payload => { response = payload; }
+        deferReply: async payload => { assert.equal(payload.flags, MessageFlags.Ephemeral); },
+        editReply: async payload => { response = payload; }
     } });
-    assert.equal(response.flags, MessageFlags.Ephemeral);
     const first = response.embeds[0].toJSON();
     assert.match(first.title, /^Recent actions — /);
-    assert.match(first.description, /`1022`/);
+    assert.match(first.description, /`1022` · `@Player22`/);
     assert.doesNotMatch(first.description, /`1000`|TB Duels|by <@|other|discord|unban/);
     assert.equal(first.description.split('\n').length, 20);
     assert.match(first.footer.text, /Page 1\/2 · Logged bans: 23/);
@@ -106,9 +107,10 @@ test('Recent Bans privately shows only the users logged Trello bans this Eastern
     let next;
     await quota.handleButton({ client, interaction: {
         customId: row.components[1].custom_id, guildId, user: { id: moderatorId },
-        update: async payload => { next = payload; }
+        deferUpdate: async () => {},
+        editReply: async payload => { next = payload; }
     } });
-    assert.match(next.embeds[0].toJSON().description, /`1000`/);
+    assert.match(next.embeds[0].toJSON().description, /`1000` · `@Player0`/);
     assert.equal(next.embeds[0].toJSON().description.split('\n').length, 3);
     assert.match(next.embeds[0].toJSON().footer.text, /Page 2\/2/);
     assert.equal(next.components[0].toJSON().components[1].disabled, true);
@@ -126,10 +128,60 @@ test('Recent Bans reports an empty month without inventing entries for quota ove
     let response;
     await quota.handleButton({ client, interaction: {
         customId: 'quota_recent_bans', guildId, user: { id: moderatorId },
-        reply: async payload => { response = payload; }
+        deferReply: async payload => { assert.equal(payload.flags, MessageFlags.Ephemeral); },
+        editReply: async payload => { response = payload; }
     } });
     assert.equal(response.embeds[0].toJSON().description, 'No logged bans for this month.');
     assert.deepEqual(response.components, []);
+});
+
+test('monthly bans resolve missing usernames in one Roblox request and retain unavailable IDs', async t => {
+    const client = fixture({});
+    const { start } = stats.getMonthRange();
+    const base = { moderatorId, source: 'trello_blacklist', action: 'ban', timestamp: new Date(start).toISOString() };
+    client.logs.push(
+        { ...base, userId: '1234', userTag: '1234' },
+        { ...base, userId: '1234' },
+        { ...base, userId: '5678' },
+        { ...base, userId: '9012', userTag: 'LoggedName' }
+    );
+    const request = t.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.equal(url, 'https://users.roblox.com/v1/users');
+        assert.deepEqual(JSON.parse(options.body), { userIds: [1234, 5678], excludeBannedUsers: false });
+        return new Response(JSON.stringify({ data: [{ id: 1234, name: 'ResolvedName' }] }));
+    });
+    let response;
+    await quota.handleButton({ client, interaction: {
+        customId: 'quota_recent_bans', guildId, user: { id: moderatorId },
+        deferReply: async () => {},
+        editReply: async payload => { response = payload; }
+    } });
+    const text = response.embeds[0].toJSON().description;
+    assert.equal(request.mock.callCount(), 1);
+    assert.match(text, /`1234` · `@ResolvedName`/);
+    assert.match(text, /`5678` · `Username unavailable`/);
+    assert.match(text, /`9012` · `@LoggedName`/);
+});
+
+test('a failed username lookup keeps IDs and reports the failure', async t => {
+    const client = fixture({});
+    const { start } = stats.getMonthRange();
+    client.logs.push({
+        moderatorId, source: 'trello_blacklist', action: 'ban', userId: '1234',
+        timestamp: new Date(start).toISOString()
+    });
+    t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
+    const log = t.mock.method(console, 'error', () => {});
+    let response;
+    await quota.handleButton({ client, interaction: {
+        customId: 'quota_recent_bans', guildId, user: { id: moderatorId },
+        deferReply: async () => {},
+        editReply: async payload => { response = payload; }
+    } });
+    const embed = response.embeds[0].toJSON();
+    assert.match(embed.description, /`1234` · `Username unavailable`/);
+    assert.match(embed.footer.text, /Username lookup failed/);
+    assert.equal(log.mock.callCount(), 1);
 });
 
 test('six percent passes consistently across stats, quota and summary without changing saved progress', async () => {
