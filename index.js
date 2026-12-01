@@ -5943,6 +5943,14 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isButton()) {
+        if (interaction.customId.startsWith('sections_demo:')) {
+            const sectionsCommand = client.slashCommands.get('sections');
+            if (sectionsCommand && typeof sectionsCommand.handleButton === 'function') {
+                const handled = await sectionsCommand.handleButton({ client, interaction });
+                if (handled) return;
+            }
+        }
+
         if (interaction.customId.startsWith('appeal_resolved:')) {
             if (!client.isManuallyAddedModerator(interaction.user.id)) {
                 return interaction.reply({

@@ -15,6 +15,8 @@ npm start
 
 The bot will read `DISCORD_TOKEN` first and fall back to `config.json` only if the environment variable is not set.
 
+`/sections` is a temporary Components V2 demo with three example sections and buttons. Each button replies privately with the selected number. It uses the normal moderator command access; restart the bot or use `/synccommands` to register it.
+
 ## Content channel
 
 Use `/setcontentchannel` to select the text channel for creator links. HTTP(S) links containing `youtube` or `tiktok` anywhere in the URL (case-insensitive), as well as `youtu.be` links, trigger a fire reaction and the existing creator-role ping. This includes mobile and shortened link variations; plain-text platform names do not trigger it.
