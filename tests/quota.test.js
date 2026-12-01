@@ -62,12 +62,74 @@ test('/quota displays its existing statistics in a private component with a Ques
     ].join('\n'));
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
+    assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
+    assert.equal(container.components[2].accessory.label, 'Recent Bans');
     let buttonResponse;
     assert.equal(await quota.handleButton({ interaction: {
         customId: 'quota_quests',
         reply: async payload => { buttonResponse = payload; }
     } }), true);
     assert.deepEqual(buttonResponse, { content: 'Coming Soon', flags: MessageFlags.Ephemeral });
+});
+
+test('Recent Bans privately shows only the users logged Trello bans this Eastern month with pagination', async () => {
+    const client = fixture({ [moderatorId]: 99 });
+    const { start, end } = stats.getMonthRange();
+    const base = {
+        moderatorId, source: 'trello_blacklist', action: 'ban', blacklistType: 'TB Duels Blacklist'
+    };
+    for (let index = 0; index < 23; index++) {
+        client.logs.push({ ...base, userId: String(1000 + index), timestamp: new Date(start + index * 1000).toISOString() });
+    }
+    client.logs.push(
+        { ...base, userId: 'old', timestamp: new Date(start - 1).toISOString() },
+        { ...base, userId: 'future', timestamp: new Date(end).toISOString() },
+        { ...base, userId: 'other', moderatorId: otherId, timestamp: new Date(start).toISOString() },
+        { ...base, userId: 'discord', source: 'discord', timestamp: new Date(start).toISOString() },
+        { ...base, userId: 'unban', action: 'unban', timestamp: new Date(start).toISOString() }
+    );
+    let response;
+    await quota.handleButton({ client, interaction: {
+        customId: 'quota_recent_bans', guildId, user: { id: moderatorId },
+        reply: async payload => { response = payload; }
+    } });
+    assert.equal(response.flags, MessageFlags.Ephemeral);
+    const first = response.embeds[0].toJSON();
+    assert.match(first.title, /^Recent actions — /);
+    assert.match(first.description, /`1022`/);
+    assert.doesNotMatch(first.description, /`1000`|TB Duels|by <@|other|discord|unban/);
+    assert.equal(first.description.split('\n').length, 20);
+    assert.match(first.footer.text, /Page 1\/2 · Logged bans: 23/);
+    const row = response.components[0].toJSON();
+    assert.equal(row.components[0].disabled, true);
+    assert.equal(row.components[1].disabled, false);
+    let next;
+    await quota.handleButton({ client, interaction: {
+        customId: row.components[1].custom_id, guildId, user: { id: moderatorId },
+        update: async payload => { next = payload; }
+    } });
+    assert.match(next.embeds[0].toJSON().description, /`1000`/);
+    assert.equal(next.embeds[0].toJSON().description.split('\n').length, 3);
+    assert.match(next.embeds[0].toJSON().footer.text, /Page 2\/2/);
+    assert.equal(next.components[0].toJSON().components[1].disabled, true);
+    let denied;
+    await quota.handleButton({ client, interaction: {
+        customId: row.components[1].custom_id, guildId, user: { id: otherId },
+        reply: async payload => { denied = payload; }
+    } });
+    assert.match(denied.content, /unavailable/);
+    assert.equal(denied.flags, MessageFlags.Ephemeral);
+});
+
+test('Recent Bans reports an empty month without inventing entries for quota overrides', async () => {
+    const client = fixture({ [moderatorId]: 99 });
+    let response;
+    await quota.handleButton({ client, interaction: {
+        customId: 'quota_recent_bans', guildId, user: { id: moderatorId },
+        reply: async payload => { response = payload; }
+    } });
+    assert.equal(response.embeds[0].toJSON().description, 'No logged bans for this month.');
+    assert.deepEqual(response.components, []);
 });
 
 test('six percent passes consistently across stats, quota and summary without changing saved progress', async () => {

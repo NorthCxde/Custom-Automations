@@ -5943,7 +5943,8 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isButton()) {
-        if (interaction.customId === 'quota_quests') {
+        if (interaction.customId === 'quota_quests' || interaction.customId === 'quota_recent_bans'
+            || interaction.customId.startsWith('quota_bans_page:')) {
             const quotaCommand = client.slashCommands.get('quota');
             if (quotaCommand && typeof quotaCommand.handleButton === 'function') {
                 const handled = await quotaCommand.handleButton({ client, interaction });
