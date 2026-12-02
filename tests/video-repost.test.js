@@ -98,6 +98,55 @@ test('TikTok text and embed links with different tracking parameters identify on
     assert.deepEqual(extractVideoLinks(msg), [canonical]);
 });
 
+test('8mb direct MP4 links are accepted only for fetch and reject unsafe lookalikes', () => {
+    const video = 'https://transcode-f53cf8.8mb.video/8mb.video-azs-Oyt8YXdk.mp4';
+    const source = message();
+    source.content = `${video}?token=abc#fragment https://transcode-f53cf8.8mb.video.evil.test/file.mp4 https://transcode-f53cf8.8mb.video@evil.test/file.mp4 https://transcode-f53cf8.8mb.video:444/file.mp4 https://transcode-f53cf8.8mb.video/file.html`;
+    assert.deepEqual(extractVideoLinks(source), []);
+    assert.deepEqual(extractVideoLinks(source, { include8mb: true }), [`${video}?token=abc`]);
+});
+
+test('both fetch commands save direct 8mb MP4s using one request and preserve source attribution', async t => {
+    const video = 'https://transcode-f53cf8.8mb.video/8mb.video-azs-Oyt8YXdk.mp4';
+    t.mock.method(childProcess, 'spawn', () => assert.fail('Direct MP4 must not start yt-dlp'));
+    const download = t.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.equal(url, video);
+        assert.equal(options.redirect, 'manual');
+        return new Response(Buffer.from('0000ftypisom'), { headers: { 'Content-Type': 'video/mp4' } });
+    });
+    const source = message();
+    source.content = video;
+    const msg = fetchMessage();
+    msg.reference = { messageId: source.id };
+    msg.fetchReference = async () => source;
+    await command.execute({ client: fetchClient(), message: msg });
+    assert.ok(source.file);
+    assert.match(source.replies[0].content, /Saved video/);
+    const slash = fetchMessage();
+    await command.executeInteraction({ client: fetchClient(), interaction: slashInteraction(slash, video) });
+    assert.ok(slash.file);
+    assert.ok(slash.replies[0].content.includes(video));
+    assert.equal(download.mock.callCount(), 2);
+});
+
+test('expired redirects, oversized and invalid 8mb MP4s report failure without reposting', async t => {
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(childProcess, 'spawn', () => assert.fail('Direct MP4 must not start yt-dlp'));
+    const video = 'https://transcode-f53cf8.8mb.video/8mb.video-azs-Oyt8YXdk.mp4';
+    for (const [response, limit] of [
+        [() => new Response(null, { status: 302, headers: { location: 'https://frontend4.8mb.video/already-downloaded' } }), 100],
+        [() => new Response(Buffer.from('0000ftypisom')), 5],
+        [() => new Response('not an mp4'), 100]
+    ]) {
+        t.mock.method(globalThis, 'fetch', async () => response());
+        const msg = message();
+        msg.guild.maximumUploadLimit = limit;
+        await repostVideo(msg, video);
+        assert.equal(msg.file, undefined);
+        assert.match(msg.replies[0].content, /Video was not saved/);
+    }
+});
+
 for (const succeedsOn of [2, 3, null]) {
     test(`download retries ${succeedsOn ? `succeed on attempt ${succeedsOn}` : 'report failure only after three attempts'}`, async t => {
         t.mock.method(console, 'error', () => {});

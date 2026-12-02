@@ -27,7 +27,7 @@ module.exports = {
         .setDescription('Download and save video evidence in this channel.')
         .addStringOption(option => option
             .setName('link')
-            .setDescription('A TikTok, YouTube, Medal or Streamable video link')
+            .setDescription('A TikTok, YouTube, Medal, Streamable or 8mb.video MP4 link')
             .setRequired(true)),
     async execute({ client, message }) {
         const error = validationError(client, message.guild, message.member, message.author.id);
@@ -45,9 +45,9 @@ module.exports = {
         if (source.channelId !== message.channelId) {
             return reply(message, 'Reply to a message in this channel.');
         }
-        const links = extractVideoLinks(source);
+        const links = extractVideoLinks(source, { include8mb: true });
         if (!links.length) {
-            return reply(message, 'The replied-to message has no supported TikTok, YouTube, Medal or Streamable video links.');
+            return reply(message, 'The replied-to message has no supported TikTok, YouTube, Medal, Streamable or 8mb.video MP4 links.');
         }
         for (const link of links) {
             const progress = await reply(source, FETCHING);
@@ -65,10 +65,10 @@ module.exports = {
         const error = validationError(client, interaction.guild, interaction.member, interaction.user.id);
         if (error) return interaction.reply({ content: error, flags: MessageFlags.Ephemeral });
         const input = interaction.options.getString('link', true).trim();
-        const links = extractVideoLinks({ content: input });
+        const links = extractVideoLinks({ content: input }, { include8mb: true });
         if (!URL.canParse(input) || links.length !== 1) {
             return interaction.reply({
-                content: 'Enter one supported TikTok, YouTube, Medal or Streamable video URL in the link option.',
+                content: 'Enter one supported TikTok, YouTube, Medal, Streamable or 8mb.video MP4 URL in the link option.',
                 flags: MessageFlags.Ephemeral
             });
         }
