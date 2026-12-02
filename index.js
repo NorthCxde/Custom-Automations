@@ -35,6 +35,7 @@ const path = require("path");
 const { GameStatistics } = require('./lib/game-statistics');
 const duplicateReport = require('./lib/duplicate-report');
 const { warnAboutOldVideos } = require('./lib/video-age');
+const { handleForumPost } = require('./lib/forum-automod');
 const { GAMES: ROBLOX_GAMES, fetchGameData: fetchRobloxGameData } = require('./lib/roblox-game');
 const https = require("https");
 const { DEFAULT_INFRACTION_RULES, sanitizeInfractionRules, cloneInfractionRules, cloneInfractionRule, parseDurationMs } = require('./infractions');
@@ -1375,6 +1376,7 @@ client.loadAutomodRules = () => {
             'character_count',
             'zalgo_text',
             'word_blacklist',
+            'forum_automod',
             'emoji_spam',
             'anti_links',
             'keyword'
@@ -3114,7 +3116,7 @@ client.addModLog = (guildId, entry) => {
     client.modLogs.set(guildId, logs);
     client.saveModLogs();
 
-    if (!newEntry.linkedPropagation) {
+    if (!newEntry.linkedPropagation && !newEntry.skipLinkedPropagation) {
         const propagation = String(newEntry.action || '').trim().toLowerCase() === 'unmute'
             ? client.propagateLinkedUnmute(guildId, newEntry)
             : client.propagateLinkedModerationAction(guildId, newEntry);
@@ -5534,6 +5536,10 @@ client.on('threadCreate', async (thread) => {
     }
 });
 
+client.on('threadCreate', async (thread, newlyCreated) => {
+    await handleForumPost(client, thread, newlyCreated);
+});
+
 client.on('messageCreate', async (message) => {
     try {
         await warnAboutOldVideos(message, client.user?.id);
@@ -7690,6 +7696,7 @@ client.on('messageCreate', async (message) => {
                 if (hasAllowedIdentityFilters && !matchesAllowedRole && !matchesAllowedUser) continue;
 
                 const type = String(rule.type || (rule.trigger ? 'keyword' : 'anti_links')).trim().toLowerCase();
+                if (type === 'forum_automod') continue;
                 const normalizedActions = [...new Set((Array.isArray(rule.actions) ? rule.actions : [rule.action || 'delete'])
                     .map(v => String(v || '').trim().toLowerCase())
                     .filter(v => ['delete', 'delete_warn', 'timeout', 'kick', 'ban'].includes(v)))];

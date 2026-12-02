@@ -21,6 +21,10 @@ The bot will read `DISCORD_TOKEN` first and fall back to `config.json` only if t
 
 Use `/setcontentchannel` to select the text channel for creator links. HTTP(S) links containing `youtube` or `tiktok` anywhere in the URL (case-insensitive), as well as `youtu.be` links, trigger a fire reaction and the existing creator-role ping. This includes mobile and shortened link variations; plain-text platform names do not trigger it.
 
+## Forum Automod
+
+In `/manage` select **Automod**, then **Forum Automod**. The new draft is disabled and defaults to `Selling, Robux, USD`; edit its comma-separated whole words with **Field** and review the role/user filters before enabling and saving it. To change it later, select the saved rule and choose **Edit Selected**. Only newly created post titles in forum `1483292924673523815` are checked, case-insensitively; one matching whole word permanently bans the author for suspected blackmarketing. Administrators, bot admins and configured ignored roles/users are exempt. Existing posts and messages are not scanned. The bot needs access to the forum and the Ban Members permission and a role high enough to ban the author. A successful ban is logged and a DM is attempted; a closed DM does not undo the ban. The default **Log Channel** is `1577552335507562586`; its ban embed contains the server nickname and, if that nickname matches a Roblox username, its Roblox user ID. This is a username match, not proof of account ownership. The bot needs permission to send embeds in that channel. Failures are reported in the bot logs.
+
 ## Game statistics
 
 `/statistics game:<Timebomb Duels|Custom Minigames> type:<Visits|CCU|New Players|Favorites|Likes|Dislikes> [milestone:<goal>]` shows an ephemeral, non-updating snapshot of the selected game, visible only to the person running the command, with a link button to the game. Game and type are required; the optional milestone applies to the selected statistic. The command defaults to moderator access through the existing `/perms` roles; its access level can also be changed through `/manage`.

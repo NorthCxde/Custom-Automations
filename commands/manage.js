@@ -126,6 +126,7 @@ const MANAGE_AUTORESPONDER_OPEN_ID = 'manage_autoresponder_open';
 
 const MANAGE_AUTOMOD_RULE_SELECT_ID = 'manage_automod_rule_select';
 const MANAGE_AUTOMOD_CREATE_ID = 'manage_automod_create';
+const MANAGE_FORUM_AUTOMOD_CREATE_ID = 'manage_forum_automod_create';
 const MANAGE_AUTOMOD_EDIT_PREFIX = 'manage_automod_edit:';
 const MANAGE_AUTOMOD_DELETE_PREFIX = 'manage_automod_delete:';
 const MANAGE_AUTOMOD_DRAFT_ALLOWED_CHANNELS_ID = 'manage_automod_draft_allowed_channels';
@@ -1787,6 +1788,7 @@ function buildRevokedInvitesPayload(client, guildId, selectedEntryId, notice) {
 }
 
 const AUTOMOD_TYPE_ORDER = [
+    'forum_automod',
     'mentions_cooldown',
     'reaction_cooldown',
     'blacklisted_emojis',
@@ -1803,6 +1805,7 @@ const AUTOMOD_TYPE_ORDER = [
 ];
 
 const AUTOMOD_TYPE_LABELS = {
+    forum_automod: 'Forum Automod',
     mentions_cooldown: 'Mentions Cooldown',
     reaction_cooldown: 'Reaction Cooldown',
     blacklisted_emojis: 'Blacklisted Reactions',
@@ -2326,6 +2329,10 @@ function buildAutomodListPayload(client, guildId, selectedRuleId, notice) {
                 .setLabel('Create New')
                 .setStyle(ButtonStyle.Success),
             new ButtonBuilder()
+                .setCustomId(MANAGE_FORUM_AUTOMOD_CREATE_ID)
+                .setLabel('Forum Automod')
+                .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
                 .setCustomId(selected ? `${MANAGE_AUTOMOD_EDIT_PREFIX}${selected.id}` : `${MANAGE_AUTOMOD_EDIT_PREFIX}none`)
                 .setLabel('Edit Selected')
                 .setStyle(ButtonStyle.Primary)
@@ -2440,18 +2447,20 @@ function buildAutomodDraftPayload(draft, notice) {
     const roleMentions = (ids) => ids.length ? ids.map(id => `<@&${id}>`).join(', ') : 'None';
     const userMentions = (ids) => ids.length ? ids.map(id => `<@${id}>`).join(', ') : 'None';
     const typeLabel = AUTOMOD_TYPE_LABELS[draft.type] || draft.type;
-    const actionLabel = formatAutomodActions(draft.actions);
+    const actionLabel = draft.type === 'forum_automod' ? 'Ban' : formatAutomodActions(draft.actions);
 
     const embed = new EmbedBuilder()
         .setColor(0x000000)
         .setTitle('Manage Panel - Automod Rule Editor')
-        .setDescription('Fine-tune this rule, then press Save.')
+        .setDescription(draft.type === 'forum_automod'
+            ? 'New titles in <#1483292924673523815> matching any listed whole word trigger a permanent ban. Administrators are always exempt.'
+            : 'Fine-tune this rule, then press Save.')
         .addFields(
             { name: 'Name', value: draft.name || typeLabel, inline: false },
             { name: 'Rule Type', value: typeLabel, inline: true },
             { name: 'Actions', value: actionLabel, inline: true },
             { name: 'Enabled', value: draft.enabled ? 'Yes' : 'No', inline: true },
-            { name: 'Match', value: draft.matchType === 'exact' ? 'Exact' : 'Contains', inline: true },
+            { name: 'Match', value: draft.type === 'forum_automod' ? 'Whole words' : (draft.matchType === 'exact' ? 'Exact' : 'Contains'), inline: true },
             { name: 'Ignore Admins', value: draft.ignoreAdmins ? 'Yes' : 'No', inline: true },
             { name: 'Trigger / Pattern', value: draft.trigger || 'None', inline: false },
             { name: 'Timeout Duration', value: draft.timeoutDuration || '10m', inline: true },
@@ -2498,15 +2507,18 @@ function buildAutomodDraftPayload(draft, notice) {
         new ButtonBuilder()
             .setCustomId(MANAGE_AUTOMOD_DRAFT_TYPE_ID)
             .setLabel(`Type: ${typeLabel}`.slice(0, 80))
-            .setStyle(ButtonStyle.Secondary),
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(draft.type === 'forum_automod'),
         new ButtonBuilder()
             .setCustomId(MANAGE_AUTOMOD_DRAFT_ACTION_ID)
             .setLabel(`Actions: ${actionLabel}`.slice(0, 80))
-            .setStyle(ButtonStyle.Secondary),
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(draft.type === 'forum_automod'),
         new ButtonBuilder()
             .setCustomId(MANAGE_AUTOMOD_DRAFT_MATCH_ID)
-            .setLabel(`Match: ${draft.matchType === 'exact' ? 'Exact' : 'Contains'}`)
-            .setStyle(ButtonStyle.Secondary),
+            .setLabel(draft.type === 'forum_automod' ? 'Match: Whole words' : `Match: ${draft.matchType === 'exact' ? 'Exact' : 'Contains'}`)
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(draft.type === 'forum_automod'),
         new ButtonBuilder()
             .setCustomId(MANAGE_AUTOMOD_DRAFT_ENABLED_ID)
             .setLabel(draft.enabled ? 'Disable' : 'Enable')
@@ -2515,6 +2527,7 @@ function buildAutomodDraftPayload(draft, notice) {
             .setCustomId(MANAGE_AUTOMOD_DRAFT_IGNORE_ADMINS_ID)
             .setLabel(`Ignore Admins: ${draft.ignoreAdmins ? 'On' : 'Off'}`)
             .setStyle(ButtonStyle.Secondary)
+            .setDisabled(draft.type === 'forum_automod')
     );
 
     const secondaryRow = new ActionRowBuilder().addComponents(
@@ -2525,7 +2538,8 @@ function buildAutomodDraftPayload(draft, notice) {
         new ButtonBuilder()
             .setCustomId(MANAGE_AUTOMOD_DRAFT_CUSTOM_ID)
             .setLabel('Custom')
-            .setStyle(ButtonStyle.Primary),
+            .setStyle(ButtonStyle.Primary)
+            .setDisabled(draft.type === 'forum_automod'),
         new ButtonBuilder()
             .setCustomId(MANAGE_AUTOMOD_DRAFT_ROLES_ID)
             .setLabel('Roles')
@@ -2595,7 +2609,7 @@ function parseAutomodCustomInput(text, draftType, currentCustom) {
 }
 
 function buildAutomodRulePayloadFromDraft(draft, fallbackUserId) {
-    const actions = (draft.type === 'reaction_cooldown' || draft.type === 'blacklisted_emojis')
+    const actions = draft.type === 'forum_automod' ? ['ban'] : (draft.type === 'reaction_cooldown' || draft.type === 'blacklisted_emojis')
         ? ['delete']
         : normalizeAutomodActions(draft.actions, draft.action);
     return {
@@ -2992,6 +3006,7 @@ module.exports = {
             && interaction.customId !== MANAGE_USER_INFRACTIONS_RESET_CONFIRM_ID
             && interaction.customId !== MANAGE_USER_INFRACTIONS_RESET_CANCEL_ID
             && interaction.customId !== MANAGE_AUTOMOD_CREATE_ID
+            && interaction.customId !== MANAGE_FORUM_AUTOMOD_CREATE_ID
             && !interaction.customId.startsWith(MANAGE_AUTOMOD_EDIT_PREFIX)
             && !interaction.customId.startsWith(MANAGE_AUTOMOD_DELETE_PREFIX)
             && interaction.customId !== MANAGE_AUTOMOD_DRAFT_MATCH_ID
@@ -3451,13 +3466,26 @@ module.exports = {
             return true;
         }
 
-        if (interaction.customId === MANAGE_AUTOMOD_CREATE_ID) {
-            const draft = createDefaultAutomodDraft(interaction.user.id);
+        if (interaction.customId === MANAGE_AUTOMOD_CREATE_ID || interaction.customId === MANAGE_FORUM_AUTOMOD_CREATE_ID) {
+            if (interaction.customId === MANAGE_FORUM_AUTOMOD_CREATE_ID
+                && client.getAutomodRules(interaction.guild.id).some(rule => rule.type === 'forum_automod')) {
+                await interaction.reply({ content: 'A Forum Automod rule already exists. Select it to edit it.', ephemeral: true });
+                return true;
+            }
+            const draft = interaction.customId === MANAGE_FORUM_AUTOMOD_CREATE_ID
+                ? buildAutomodDraftFromRule({
+                    type: 'forum_automod', name: 'Forum Automod', trigger: 'Selling, Robux, USD',
+                    actions: ['ban'], enabled: false, allowedChannelIds: ['1483292924673523815'],
+                    logChannelId: '1577552335507562586'
+                }, interaction.user.id)
+                : createDefaultAutomodDraft(interaction.user.id);
             saveDraft(draft);
             await interaction.update(buildManagePayload(client, interaction.guild.id, {
                 panel: MANAGE_PANEL_AUTOMOD,
                 automodDraft: draft,
-                notice: 'Created a new automod draft. Configure and save it.'
+                notice: draft.type === 'forum_automod'
+                    ? 'Forum Automod starts disabled. Edit the comma-separated whole words under Field, then enable and save when ready.'
+                    : 'Created a new automod draft. Configure and save it.'
             }));
             return true;
         }
@@ -3680,6 +3708,21 @@ module.exports = {
                 return true;
             }
 
+            if (draft.type === 'forum_automod') {
+                const input = new TextInputBuilder()
+                    .setCustomId(MODAL_AUTOMOD_TRIGGER_INPUT_ID)
+                    .setLabel('Blocked whole words (comma separated)')
+                    .setStyle(TextInputStyle.Paragraph)
+                    .setRequired(true)
+                    .setMaxLength(1024)
+                    .setValue(draft.trigger.slice(0, 1024));
+                await interaction.showModal(new ModalBuilder()
+                    .setCustomId(`${MANAGE_AUTOMOD_MODAL_PREFIX}${draft.id}`)
+                    .setTitle('Forum Automod Words')
+                    .addComponents(new ActionRowBuilder().addComponents(input)));
+                return true;
+            }
+
             if (draft.type === 'blacklisted_emojis') {
                 const modal = new ModalBuilder()
                     .setCustomId(`${MANAGE_AUTOMOD_MODAL_PREFIX}${draft.id}`)
@@ -3770,8 +3813,9 @@ module.exports = {
             }
 
             if (interaction.customId === MANAGE_AUTOMOD_DRAFT_TYPE_ID) {
-                const idx = AUTOMOD_TYPE_ORDER.indexOf(draft.type);
-                const nextType = AUTOMOD_TYPE_ORDER[(idx + 1) % AUTOMOD_TYPE_ORDER.length];
+                const types = AUTOMOD_TYPE_ORDER.filter(type => type !== 'forum_automod');
+                const idx = types.indexOf(draft.type);
+                const nextType = types[(idx + 1) % types.length];
                 draft.type = nextType;
                 if (!draft.name || AUTOMOD_TYPE_LABELS[draft.name] === draft.name) {
                     draft.name = AUTOMOD_TYPE_LABELS[nextType] || nextType;
@@ -3810,6 +3854,16 @@ module.exports = {
 
             if (draft.type === 'keyword' && !String(draft.trigger || '').trim()) {
                 await interaction.reply({ content: 'Keyword rules require a trigger phrase.', ephemeral: true });
+                return true;
+            }
+            if (draft.type === 'forum_automod'
+                && !String(draft.trigger || '').split(/[,\n]+/).every(word => /^[\p{L}\p{N}_]+$/u.test(word.trim()))) {
+                await interaction.reply({ content: 'Forum Automod requires non-empty, comma-separated whole words.', ephemeral: true });
+                return true;
+            }
+            if (draft.type === 'forum_automod'
+                && client.getAutomodRules(interaction.guild.id).some(rule => rule.type === 'forum_automod' && rule.id !== draft.id)) {
+                await interaction.reply({ content: 'A Forum Automod rule already exists. Select it to edit it.', ephemeral: true });
                 return true;
             }
 
@@ -4624,6 +4678,23 @@ module.exports = {
             const draft = client.automodDrafts?.get(draftKey);
             if (!draft) {
                 await interaction.reply({ content: 'No active automod draft found. Open Automod panel and create/edit a rule first.', ephemeral: true });
+                return true;
+            }
+
+            if (draft.type === 'forum_automod') {
+                const words = interaction.fields.getTextInputValue(MODAL_AUTOMOD_TRIGGER_INPUT_ID).trim();
+                if (!words.split(/[,\n]+/).every(word => /^[\p{L}\p{N}_]+$/u.test(word.trim()))) {
+                    await interaction.reply({ content: 'Enter non-empty, comma-separated whole words.', ephemeral: true });
+                    return true;
+                }
+                draft.trigger = words;
+                client.automodDrafts.set(draftKey, draft);
+                await interaction.reply({
+                    ...buildManagePayload(client, interaction.guild.id, {
+                        panel: MANAGE_PANEL_AUTOMOD, automodDraft: draft, notice: 'Updated Forum Automod words.'
+                    }),
+                    ephemeral: true
+                });
                 return true;
             }
 
