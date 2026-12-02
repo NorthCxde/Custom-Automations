@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ChannelType } = require('discord.js');
-const { FORUM_ID, findBlockedWord, handleForumPost } = require('../lib/forum-automod');
+const { ChannelType, EmbedBuilder } = require('discord.js');
+const { FORUM_ID, RESTRICTION_ROLE_ID, REVOKE_PREFIX, findBlockedWord, handleForumPost, handleForumRevoke } = require('../lib/forum-automod');
 const manage = require('../commands/manage');
 
 let nextId = 0;
@@ -9,15 +9,20 @@ function setup() {
     const calls = [];
     const rule = { type: 'forum_automod', enabled: true, trigger: 'Selling, Robux, USD' };
     const member = {
-        id: 'owner', user: { tag: 'owner', bot: false }, bannable: true,
-        permissions: { has: () => false }, roles: { cache: new Map() },
-        ban: async () => calls.push('ban'), send: async () => calls.push('dm')
+        id: '123456789012345678', user: { tag: 'owner', bot: false },
+        permissions: { has: () => false }, roles: {
+            cache: new Map(),
+            add: async id => { assert.equal(id, RESTRICTION_ROLE_ID); calls.push('role'); },
+            remove: async id => { assert.equal(id, RESTRICTION_ROLE_ID); calls.push('remove'); }
+        },
+        send: async () => calls.push('dm')
     };
     const guild = { id: 'guild', name: 'Server', members: { fetch: async () => member } };
-    const thread = { id: String(++nextId), parentId: FORUM_ID, parent: { type: ChannelType.GuildForum }, ownerId: member.id, guild, name: 'Selling items' };
+    const thread = { id: String(++nextId), parentId: FORUM_ID, parent: { type: ChannelType.GuildForum }, ownerId: member.id, guild, name: 'Selling items', delete: async () => calls.push('delete') };
     const client = {
         getAutomodRules: () => [rule], hardcodedAdmins: new Set(), user: { id: 'bot', tag: 'bot' },
-        addModLog: () => calls.push('log')
+        addModLog: (guildId, entry) => { assert.notEqual(entry.action, 'Ban'); calls.push('log'); },
+        isManuallyAddedModerator: () => true
     };
     return { calls, rule, member, thread, client };
 }
@@ -65,11 +70,36 @@ test('manage creates a disabled forum rule with the requested forum, words and l
     await manage.handleButton({ client, interaction });
     assert.equal(saved[0].enabled, true);
     assert.equal(saved[0].trigger, 'Selling, Robux, USD, Trading');
-    assert.deepEqual(saved[0].actions, ['ban']);
+    assert.deepEqual(saved[0].actions, ['delete']);
     assert.equal(saved[0].logChannelId, '1577552335507562586');
 });
 
-test('only newly created matching forum posts lead to a single ban, log and DM', async () => {
+test('editing an existing enabled ban rule presents and saves the new action', async () => {
+    const saved = [{
+        id: 'existing', type: 'forum_automod', name: 'Forum Automod',
+        enabled: true, trigger: 'Selling, Robux, USD', actions: ['ban']
+    }];
+    const client = {
+        getAutomodRules: () => saved,
+        upsertAutomodRule: (guildId, rule) => { saved[0] = rule; }
+    };
+    const interaction = {
+        guild: { id: 'guild' }, user: { id: 'admin' },
+        customId: 'manage_automod_edit:existing',
+        update: async () => {},
+        reply: async payload => { throw new Error(payload.content); }
+    };
+    await manage.handleButton({ client, interaction });
+    const draft = [...client.automodDrafts.values()][0];
+    assert.equal(draft.enabled, true);
+    assert.deepEqual(draft.actions, ['delete']);
+    interaction.customId = 'manage_automod_draft_save';
+    await manage.handleButton({ client, interaction });
+    assert.equal(saved[0].enabled, true);
+    assert.deepEqual(saved[0].actions, ['delete']);
+});
+
+test('only newly created matching forum posts lead to a role, deletion, log and DM', async () => {
     const { client, thread, calls } = setup();
     await handleForumPost(client, thread, false);
     await handleForumPost(client, { ...thread, parentId: 'other' }, true);
@@ -77,7 +107,14 @@ test('only newly created matching forum posts lead to a single ban, log and DM',
     assert.deepEqual(calls, []);
     await Promise.all([handleForumPost(client, thread, true), handleForumPost(client, thread, true)]);
     await handleForumPost(client, thread, true);
-    assert.deepEqual(calls, ['ban', 'log', 'dm']);
+    assert.deepEqual(calls, ['role', 'delete', 'log', 'dm']);
+});
+
+test('concurrent distinct matching posts by the same author are both deleted', async () => {
+    const { client, thread, calls } = setup();
+    const second = { ...thread, id: String(++nextId) };
+    await Promise.all([handleForumPost(client, thread, true), handleForumPost(client, second, true)]);
+    assert.equal(calls.filter(call => call === 'delete').length, 2);
 });
 
 test('respects disabled rules, administrators and configured exemptions', async () => {
@@ -94,7 +131,7 @@ test('respects disabled rules, administrators and configured exemptions', async 
     assert.deepEqual(calls, []);
 });
 
-test('failed member fetch or ban never claims success; failed DM preserves the ban log', async () => {
+test('failed role assignment still deletes the post and logs only what succeeded', async () => {
     const originalError = console.error;
     console.error = () => {};
     try {
@@ -102,13 +139,9 @@ test('failed member fetch or ban never claims success; failed DM preserves the b
         thread.guild.members.fetch = async () => { throw new Error('fetch failed'); };
         await handleForumPost(client, thread, true);
         thread.guild.members.fetch = async () => member;
-        member.ban = async () => { throw new Error('ban failed'); };
+        member.roles.add = async () => { throw new Error('role failed'); };
         await handleForumPost(client, thread, true);
-        assert.deepEqual(calls, []);
-        member.ban = async () => calls.push('ban');
-        member.send = async () => { throw new Error('DM closed'); };
-        await handleForumPost(client, thread, true);
-        assert.deepEqual(calls, ['ban', 'log']);
+        assert.deepEqual(calls, ['delete', 'log']);
     } finally {
         console.error = originalError;
     }
@@ -133,16 +166,22 @@ test('log embed includes the server username and only a matching Roblox ID', asy
             };
             await handleForumPost(client, thread, true);
             const fields = messages[0].embeds[0].toJSON().fields;
-            assert.deepEqual(fields[0], { name: 'Server Username', value: 'PlayerName' });
+            assert.deepEqual(fields[0], { name: 'Server Username', value: '`PlayerName`' });
             const idField = fields.find(field => field.name === 'Roblox User ID');
-            assert.equal(idField?.value || null, expectedId);
+            assert.equal(idField?.value || null, expectedId ? `\`${expectedId}\`` : null);
+            assert.equal(fields.find(field => field.name === 'Post Title').value, '`Selling items`');
+            assert.equal(fields.find(field => field.name === 'Matched Word').value, '`selling`');
+            const button = messages[0].components[0].toJSON().components[0];
+            assert.equal(button.custom_id, `${REVOKE_PREFIX}${member.id}`);
+            assert.equal(button.label, 'Revoke Action');
+            assert.equal(button.style, 4);
         }
     } finally {
         global.fetch = originalFetch;
     }
 });
 
-test('Roblox lookup failures are visible in the log without undoing a ban', async () => {
+test('Roblox lookup failures are visible in the log without undoing the action', async () => {
     const originalFetch = global.fetch;
     const originalError = console.error;
     try {
@@ -156,10 +195,88 @@ test('Roblox lookup failures are visible in the log without undoing a ban', asyn
         console.error = () => {};
         global.fetch = async () => ({ ok: false, status: 503 });
         await handleForumPost(client, thread, true);
-        assert.deepEqual(calls, ['ban', 'log', 'dm']);
+        assert.deepEqual(calls, ['role', 'delete', 'log', 'dm']);
         assert.equal(messages[0].embeds[0].toJSON().fields[1].value, 'Lookup failed');
     } finally {
         global.fetch = originalFetch;
+        console.error = originalError;
+    }
+});
+
+test('partial failures are reported accurately in the action log', async () => {
+    const originalFetch = global.fetch;
+    const originalError = console.error;
+    try {
+        for (const failed of ['role', 'delete']) {
+            const { client, thread, member, rule } = setup();
+            const messages = [];
+            member.displayName = 'PlayerName';
+            rule.logChannelId = 'logs';
+            thread.guild.channels = { cache: new Map([['logs', {
+                isTextBased: () => true, send: async payload => messages.push(payload)
+            }]]) };
+            if (failed === 'role') member.roles.add = async () => { throw new Error('role failed'); };
+            else thread.delete = async () => { throw new Error('delete failed'); };
+            global.fetch = async () => ({ ok: true, json: async () => ({ data: [] }) });
+            console.error = () => {};
+            await handleForumPost(client, thread, true);
+            const fields = messages[0].embeds[0].toJSON().fields;
+            assert.equal(fields.find(field => field.name === 'Post Deletion').value, failed === 'delete' ? 'Failed - check bot logs' : 'Deleted');
+            assert.equal(fields.find(field => field.name === 'Posting Restriction').value, failed === 'role' ? 'Failed - check bot logs' : 'Active');
+            assert.equal(messages[0].components.length, failed === 'role' ? 0 : 1);
+        }
+    } finally {
+        global.fetch = originalFetch;
+        console.error = originalError;
+    }
+});
+
+test('only authorized moderators can revoke the role and update the log', async () => {
+    const { client, thread, member, calls } = setup();
+    member.roles.cache.set(RESTRICTION_ROLE_ID, {});
+    const edits = [];
+    const replies = [];
+    const interaction = {
+        guild: thread.guild, user: { id: 'moderator', tag: 'mod' },
+        customId: `${REVOKE_PREFIX}${member.id}`, deferred: false,
+        message: {
+            embeds: [new EmbedBuilder().setTitle('Forum Automod Action').addFields({ name: 'Posting Restriction', value: 'Active' })],
+            edit: async payload => edits.push(payload)
+        },
+        reply: async payload => replies.push(payload.content),
+        deferReply: async () => { interaction.deferred = true; },
+        editReply: async payload => replies.push(payload.content)
+    };
+    client.isManuallyAddedModerator = () => false;
+    await handleForumRevoke(client, interaction);
+    assert.deepEqual(calls, []);
+    assert.match(replies.pop(), /Only manually added moderators/);
+    client.isManuallyAddedModerator = () => true;
+    await handleForumRevoke(client, interaction);
+    assert.deepEqual(calls, ['remove']);
+    assert.equal(replies.pop(), 'Posting restriction revoked.');
+    assert.match(edits[0].embeds[0].toJSON().fields[0].value, /Revoked by/);
+    assert.equal(edits[0].components[0].toJSON().components[0].disabled, true);
+});
+
+test('failed revocation does not claim success or disable the button', async () => {
+    const { client, thread, member } = setup();
+    member.roles.cache.set(RESTRICTION_ROLE_ID, {});
+    member.roles.remove = async () => { throw new Error('missing permissions'); };
+    const replies = [];
+    const interaction = {
+        guild: thread.guild, user: { id: 'moderator', tag: 'mod' },
+        customId: `${REVOKE_PREFIX}${member.id}`, deferred: false,
+        message: { edit: async () => { throw new Error('must not edit'); } },
+        deferReply: async () => { interaction.deferred = true; },
+        editReply: async payload => replies.push(payload.content)
+    };
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+        await handleForumRevoke(client, interaction);
+        assert.match(replies[0], /Could not revoke/);
+    } finally {
         console.error = originalError;
     }
 });

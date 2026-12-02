@@ -1979,7 +1979,7 @@ function sanitizeCustomByType(type, customInput) {
 
 function buildAutomodDraftFromRule(rule, userId) {
     const type = AUTOMOD_TYPE_ORDER.includes(rule?.type) ? rule.type : 'keyword';
-    const actions = normalizeAutomodActions(rule?.actions, rule?.action);
+    const actions = type === 'forum_automod' ? ['delete'] : normalizeAutomodActions(rule?.actions, rule?.action);
     return {
         id: String(rule?.id || `am_${Date.now()}_${Math.floor(Math.random() * 1_000_000)}`),
         name: String(rule?.name || AUTOMOD_TYPE_LABELS[type] || 'AutoMod Rule').trim(),
@@ -2261,7 +2261,7 @@ function parsePositiveIntInput(value, fieldLabel, min = 1) {
 
 function formatAutomodRuleSummary(rule, idx) {
     const typeLabel = AUTOMOD_TYPE_LABELS[rule.type] || rule.type || 'Unknown';
-    const actionLabel = formatAutomodActions(rule.actions || rule.action);
+    const actionLabel = rule.type === 'forum_automod' ? 'Delete post + restrict posting' : formatAutomodActions(rule.actions || rule.action);
     return `${idx + 1}. ${rule.name || typeLabel}\n${typeLabel} | ${actionLabel} | ${rule.enabled === false ? 'Disabled' : 'Enabled'}`;
 }
 
@@ -2294,7 +2294,7 @@ function buildAutomodListPayload(client, guildId, selectedRuleId, notice) {
                 value: [
                     `Name: ${selected.name || (AUTOMOD_TYPE_LABELS[selected.type] || selected.type)}`,
                     `Type: ${AUTOMOD_TYPE_LABELS[selected.type] || selected.type}`,
-                    `Actions: ${formatAutomodActions(selected.actions || selected.action)}`,
+                    `Actions: ${selected.type === 'forum_automod' ? 'Delete post + restrict posting' : formatAutomodActions(selected.actions || selected.action)}`,
                     `Enabled: ${selected.enabled === false ? 'No' : 'Yes'}`
                 ].join('\n'),
                 inline: false
@@ -2447,13 +2447,13 @@ function buildAutomodDraftPayload(draft, notice) {
     const roleMentions = (ids) => ids.length ? ids.map(id => `<@&${id}>`).join(', ') : 'None';
     const userMentions = (ids) => ids.length ? ids.map(id => `<@${id}>`).join(', ') : 'None';
     const typeLabel = AUTOMOD_TYPE_LABELS[draft.type] || draft.type;
-    const actionLabel = draft.type === 'forum_automod' ? 'Ban' : formatAutomodActions(draft.actions);
+    const actionLabel = draft.type === 'forum_automod' ? 'Delete post + restrict posting' : formatAutomodActions(draft.actions);
 
     const embed = new EmbedBuilder()
         .setColor(0x000000)
         .setTitle('Manage Panel - Automod Rule Editor')
         .setDescription(draft.type === 'forum_automod'
-            ? 'New titles in <#1483292924673523815> matching any listed whole word trigger a permanent ban. Administrators are always exempt.'
+            ? 'New titles in <#1483292924673523815> matching any listed whole word trigger post deletion and a posting restriction. Administrators are always exempt.'
             : 'Fine-tune this rule, then press Save.')
         .addFields(
             { name: 'Name', value: draft.name || typeLabel, inline: false },
@@ -2609,7 +2609,7 @@ function parseAutomodCustomInput(text, draftType, currentCustom) {
 }
 
 function buildAutomodRulePayloadFromDraft(draft, fallbackUserId) {
-    const actions = draft.type === 'forum_automod' ? ['ban'] : (draft.type === 'reaction_cooldown' || draft.type === 'blacklisted_emojis')
+    const actions = (draft.type === 'forum_automod' || draft.type === 'reaction_cooldown' || draft.type === 'blacklisted_emojis')
         ? ['delete']
         : normalizeAutomodActions(draft.actions, draft.action);
     return {
@@ -3475,7 +3475,7 @@ module.exports = {
             const draft = interaction.customId === MANAGE_FORUM_AUTOMOD_CREATE_ID
                 ? buildAutomodDraftFromRule({
                     type: 'forum_automod', name: 'Forum Automod', trigger: 'Selling, Robux, USD',
-                    actions: ['ban'], enabled: false, allowedChannelIds: ['1483292924673523815'],
+                    actions: ['delete'], enabled: false, allowedChannelIds: ['1483292924673523815'],
                     logChannelId: '1577552335507562586'
                 }, interaction.user.id)
                 : createDefaultAutomodDraft(interaction.user.id);

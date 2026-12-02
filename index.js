@@ -35,7 +35,7 @@ const path = require("path");
 const { GameStatistics } = require('./lib/game-statistics');
 const duplicateReport = require('./lib/duplicate-report');
 const { warnAboutOldVideos } = require('./lib/video-age');
-const { handleForumPost } = require('./lib/forum-automod');
+const { handleForumPost, handleForumRevoke, REVOKE_PREFIX } = require('./lib/forum-automod');
 const { GAMES: ROBLOX_GAMES, fetchGameData: fetchRobloxGameData } = require('./lib/roblox-game');
 const https = require("https");
 const { DEFAULT_INFRACTION_RULES, sanitizeInfractionRules, cloneInfractionRules, cloneInfractionRule, parseDurationMs } = require('./infractions');
@@ -1396,7 +1396,7 @@ client.loadAutomodRules = () => {
                 .map((entry, index) => {
                     const action = String(entry.action || 'delete').trim().toLowerCase();
                     const type = String(entry.type || (entry.trigger ? 'keyword' : 'anti_links')).trim().toLowerCase();
-                    const actions = normalizeActions(entry.actions, action);
+                    const actions = type === 'forum_automod' ? ['delete'] : normalizeActions(entry.actions, action);
                     return {
                         id: String(entry.id || `am_${Date.now()}_${index}`),
                         name: String(entry.name || '').trim() || String(type || 'Automod Rule').replace(/_/g, ' '),
@@ -5949,6 +5949,9 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isButton()) {
+        if (interaction.customId.startsWith(REVOKE_PREFIX)) {
+            return handleForumRevoke(client, interaction);
+        }
         if (interaction.customId === 'quota_quests' || interaction.customId === 'quota_recent_bans'
             || interaction.customId.startsWith('quota_bans_page:')) {
             const quotaCommand = client.slashCommands.get('quota');
