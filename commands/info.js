@@ -294,7 +294,8 @@ function buildInfoComponents(userId, { alreadyBanned = false, watchlistAdmin = f
             .setCustomId(`info_watchlist:${customEntry ? 'remove_custom' : 'add_custom'}:${userId}:${username}`)
             .setLabel(customEntry ? 'Remove From Custom Watchlist' : 'Add To Custom Watchlist')
             .setStyle(customEntry ? ButtonStyle.Danger : ButtonStyle.Primary));
-    } else if (watchlistModerator) {
+    }
+    if (watchlistAdmin || watchlistModerator) {
         buttons.push(new ButtonBuilder()
             .setCustomId(`info_watchlist:${watchlistEntry ? 'remove_normal' : 'add_normal'}:${userId}:${username}`)
             .setLabel(watchlistEntry ? 'Remove From Watchlist' : 'Add To Watchlist')
