@@ -268,7 +268,14 @@ async function fetchInfoData(userId, discordUserId, options = {}) {
     return { user, avatarUrl, gameActivity, trelloCards };
 }
 
-function buildInfoComponents(userId, { alreadyBanned = false, watchlistAdmin = false, watchlistEntry = null, username = '' } = {}) {
+function getWatchlistPermissions(client, interaction) {
+    const watchlistAdmin = Boolean(interaction && client.hardcodedAdmins.has(interaction.user.id));
+    const configured = interaction?.guildId && client.getAllowedRoleIds?.(interaction.guildId) != null;
+    const watchlistModerator = Boolean(configured && client.isMemberAllowed(interaction.member));
+    return { watchlistAdmin, watchlistModerator };
+}
+
+function buildInfoComponents(userId, { alreadyBanned = false, watchlistAdmin = false, watchlistModerator = false, watchlistEntry = null, username = '' } = {}) {
     const buttons = [];
     if (!alreadyBanned) {
         buttons.push(new ButtonBuilder()
@@ -281,10 +288,17 @@ function buildInfoComponents(userId, { alreadyBanned = false, watchlistAdmin = f
         .setLabel('Unban')
         .setStyle(ButtonStyle.Secondary));
     if (watchlistAdmin) {
+        const customEntry = watchlistEntry && watchlistEntry.kind !== 'normal';
         buttons.push(new ButtonBuilder()
-            .setCustomId(`info_watchlist:${watchlistEntry ? 'remove' : 'add'}:${userId}:${username}`)
+            .setCustomId(`info_watchlist:${customEntry ? 'remove_custom' : 'add_custom'}:${userId}:${username}`)
+            .setLabel(customEntry ? 'Remove From Custom Watchlist' : 'Add To Custom Watchlist')
+            .setStyle(customEntry ? ButtonStyle.Danger : ButtonStyle.Primary));
+    } else if (watchlistModerator) {
+        buttons.push(new ButtonBuilder()
+            .setCustomId(`info_watchlist:${watchlistEntry ? 'remove_normal' : 'add_normal'}:${userId}:${username}`)
             .setLabel(watchlistEntry ? 'Remove From Watchlist' : 'Add To Watchlist')
-            .setStyle(watchlistEntry ? ButtonStyle.Danger : ButtonStyle.Primary));
+            .setStyle(watchlistEntry ? ButtonStyle.Danger : ButtonStyle.Primary)
+            .setDisabled(Boolean(watchlistEntry && watchlistEntry.kind !== 'normal')));
     }
     return [new ActionRowBuilder().addComponents(buttons)];
 }
@@ -552,7 +566,7 @@ module.exports = {
             return interaction.editReply({
                 embeds: [buildInfoEmbed(user, avatarUrl, gameActivity, trelloCards, { watchlistEntry })],
                 components: buildInfoComponents(user.id, {
-                    watchlistEntry, username: user.name, watchlistAdmin: client.hardcodedAdmins.has(interaction.user.id)
+                    watchlistEntry, username: user.name, ...getWatchlistPermissions(client, interaction)
                 })
             });
         } catch (err) {
@@ -568,16 +582,25 @@ module.exports = {
         }
     },
     async handleWatchlistButton({ client, interaction }) {
-        if (!client.hardcodedAdmins.has(interaction.user.id)) {
-            return interaction.reply({ content: 'Only bot admins can change the watchlist.', flags: MessageFlags.Ephemeral });
-        }
         const [, action, id, username] = interaction.customId.split(':');
-        if (!['add', 'remove'].includes(action) || !/^\d+$/.test(id || '')
+        const permissions = getWatchlistPermissions(client, interaction);
+        const normalAction = ['add_normal', 'remove_normal'].includes(action);
+        if (!permissions.watchlistAdmin && !(normalAction && permissions.watchlistModerator)) {
+            return interaction.reply({ content: 'Only bot admins or permitted moderators can change the watchlist. Custom entries are admin-only.', flags: MessageFlags.Ephemeral });
+        }
+        if (!['add', 'remove', 'add_custom', 'remove_custom', 'add_normal', 'remove_normal'].includes(action) || !/^\d+$/.test(id || '')
             || !/^[A-Za-z0-9_]{1,20}$/.test(username || '')
             || !interaction.message.flags.has(MessageFlags.Ephemeral) || !interaction.message.embeds?.[0]) {
             return interaction.reply({ content: 'Invalid watchlist action.', flags: MessageFlags.Ephemeral });
         }
-        if (action === 'add') client.watchlist.add(id, username);
+        const existing = client.watchlist.get(id);
+        if (normalAction && existing && existing.kind !== 'normal') {
+            return interaction.reply({ content: 'This user is on the custom watchlist. Only bot admins can remove them.', flags: MessageFlags.Ephemeral });
+        }
+        if (action.startsWith('add')) client.watchlist.add(id, username, {
+            kind: normalAction ? 'normal' : 'custom',
+            threadUrl: normalAction && interaction.channel?.isThread() ? interaction.channel.url : null
+        });
         else client.watchlist.remove(id);
         const watchlistEntry = client.watchlist.get(id);
         const embed = EmbedBuilder.from(interaction.message.embeds[0]);
@@ -586,13 +609,14 @@ module.exports = {
             row.components.some(button => button.customId === `info_blacklist_menu:${id}`));
         return interaction.update({
             embeds: [embed],
-            components: buildInfoComponents(id, { alreadyBanned, watchlistAdmin: true, watchlistEntry, username })
+            components: buildInfoComponents(id, { alreadyBanned, ...permissions, watchlistEntry, username })
         });
     },
     resolveUser,
     fetchInfoData,
     buildInfoEmbed,
     buildInfoComponents,
+    getWatchlistPermissions,
     fetchExistingTrelloCards,
     fetchTrelloBlacklistSnapshot,
     searchDisplayName,

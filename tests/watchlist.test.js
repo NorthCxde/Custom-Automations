@@ -66,13 +66,13 @@ test('admin info toggle updates the private embed and denies non-admins', async 
     await info.handleWatchlistButton({ client, interaction });
     assert.equal(list.get('123'), null);
     assert.match(replies[0].content, /Only bot admins/);
-    assert.equal(buttons[0].toJSON().components[2].label, 'Add To Watchlist');
+    assert.equal(buttons[0].toJSON().components[2].label, 'Add To Custom Watchlist');
     assert.equal(info.buildInfoComponents('123')[0].toJSON().components.length, 2);
     interaction.user.id = 'admin';
     await info.handleWatchlistButton({ client, interaction });
     assert.equal(updates[0].embeds[0].toJSON().fields.length, 0);
     assert.match(updates[0].embeds[0].toJSON().description, /• None\n\n\*\*🚨User Is On Watchlist\*\*\nAdded <t:\d+:F>/);
-    assert.equal(updates[0].components[0].toJSON().components[2].label, 'Remove From Watchlist');
+    assert.equal(updates[0].components[0].toJSON().components[2].label, 'Remove From Custom Watchlist');
     interaction.message.embeds = [updates[0].embeds[0]];
     interaction.customId = 'info_watchlist:remove:123:ExampleUser';
     await info.handleWatchlistButton({ client, interaction });
@@ -89,6 +89,114 @@ test('automatic info includes higher-up instruction only for watchlisted users',
     assert.match(manual.description, /<t:1796490000:F>/);
     assert.doesNotMatch(manual.description, /higher up/);
     assert.match(automatic.description, /\n• Let a higher up handle this ticket/);
+});
+
+test('legacy entries remain custom and custom additions override normal entries without losing context', t => {
+    const { file, list } = store(t);
+    const normal = list.add('123', 'ExampleUser', {
+        kind: 'normal', threadUrl: 'https://discord.com/channels/111/222'
+    });
+    assert.equal(normal.note, 'User Was Reported Previously\nhttps://discord.com/channels/111/222');
+    assert.equal(createWatchlist(file).get('123').kind, 'normal');
+    const custom = list.add('123', 'ExampleUser');
+    assert.deepEqual(custom, { ...normal, kind: 'custom' });
+    list.setNote('123', 'Admin context');
+    list.add('123', 'ExampleUser', { kind: 'normal' });
+    assert.equal(createWatchlist(file).get('123').note, 'Admin context');
+    assert.equal(list.get('123').kind, 'custom');
+
+    fs.writeFileSync(file, JSON.stringify({ 456: {
+        username: 'LegacyUser', addedAt: normal.addedAt, note: 'Original admin note'
+    } }));
+    const restored = createWatchlist(file);
+    assert.equal(restored.get('456').kind, 'custom');
+    restored.add('456', 'LegacyUser', { kind: 'normal' });
+    assert.equal(restored.get('456').note, 'Original admin note');
+    assert.equal(restored.get('456').kind, 'custom');
+});
+
+test('moderator toggles add default notes and thread links, and deny stale actions on custom entries', async t => {
+    const { list } = store(t);
+    let allowed = true;
+    const client = {
+        hardcodedAdmins: new Set(['admin']), watchlist: list,
+        getAllowedRoleIds: () => new Set(['mod-role']),
+        isMemberAllowed: () => allowed
+    };
+    const updates = [];
+    const replies = [];
+    const interaction = {
+        user: { id: 'mod' }, guildId: '111', member: {},
+        channel: { isThread: () => true, url: 'https://discord.com/channels/111/222' },
+        customId: 'info_watchlist:add_normal:123:ExampleUser',
+        message: {
+            flags: { has: flag => flag === MessageFlags.Ephemeral },
+            embeds: [info.buildInfoEmbed({ id: 123, name: 'ExampleUser', created: '2020-01-01T00:00:00Z' }, null, 'No game history')],
+            components: [{ components: [{ customId: 'info_blacklist_menu:123' }] }]
+        },
+        reply: async payload => replies.push(payload),
+        update: async payload => updates.push(payload)
+    };
+    await info.handleWatchlistButton({ client, interaction });
+    assert.equal(list.get('123').kind, 'normal');
+    assert.equal(list.get('123').note, 'User Was Reported Previously\nhttps://discord.com/channels/111/222');
+    assert.match(updates[0].embeds[0].toJSON().description,
+        /Added <t:\d+:F>\nUser Was Reported Previously\nhttps:\/\/discord.com\/channels\/111\/222$/);
+    assert.equal(updates[0].components[0].toJSON().components[2].label, 'Remove From Watchlist');
+
+    interaction.customId = 'info_watchlist:remove_normal:123:ExampleUser';
+    await info.handleWatchlistButton({ client, interaction });
+    assert.equal(list.get('123'), null);
+    interaction.channel.isThread = () => false;
+    interaction.customId = 'info_watchlist:add_normal:123:ExampleUser';
+    await info.handleWatchlistButton({ client, interaction });
+    assert.equal(list.get('123').note, 'User Was Reported Previously');
+
+    interaction.user.id = 'admin';
+    interaction.customId = 'info_watchlist:add_custom:123:ExampleUser';
+    const addedAt = list.get('123').addedAt;
+    await info.handleWatchlistButton({ client, interaction });
+    assert.equal(list.get('123').kind, 'custom');
+    assert.equal(list.get('123').addedAt, addedAt);
+    assert.equal(updates.at(-1).components[0].toJSON().components[2].label, 'Remove From Custom Watchlist');
+    list.setNote('123', 'Protected context');
+    interaction.user.id = 'mod';
+    for (const action of ['add_normal', 'remove_normal', 'remove_custom', 'remove']) {
+        interaction.customId = `info_watchlist:${action}:123:ExampleUser`;
+        await info.handleWatchlistButton({ client, interaction });
+        assert.equal(list.get('123').kind, 'custom');
+        assert.equal(list.get('123').note, 'Protected context');
+        assert.match(replies.at(-1).content, /custom/i);
+    }
+    const buttons = info.buildInfoComponents('123', {
+        watchlistModerator: true, watchlistEntry: list.get('123'), username: 'ExampleUser'
+    })[0].toJSON().components;
+    assert.equal(buttons[2].disabled, true);
+    allowed = false;
+    interaction.customId = 'info_watchlist:add_normal:456:OtherUser';
+    await info.handleWatchlistButton({ client, interaction });
+    assert.equal(list.get('456'), null);
+    assert.match(replies.at(-1).content, /permitted moderators/);
+});
+
+test('watchlist controls require configured moderator permissions and remain absent on public automatic info', () => {
+    const client = {
+        hardcodedAdmins: new Set(['admin']),
+        getAllowedRoleIds: () => null,
+        isMemberAllowed: () => true
+    };
+    const interaction = { user: { id: 'mod' }, guildId: '111', member: {} };
+    assert.deepEqual(info.getWatchlistPermissions(client, interaction), {
+        watchlistAdmin: false, watchlistModerator: false
+    });
+    client.getAllowedRoleIds = () => new Set(['mod-role']);
+    assert.equal(info.getWatchlistPermissions(client, interaction).watchlistModerator, true);
+    delete interaction.guildId;
+    assert.equal(info.getWatchlistPermissions(client, interaction).watchlistModerator, false);
+    interaction.user.id = 'admin';
+    assert.equal(info.getWatchlistPermissions(client, interaction).watchlistAdmin, true);
+    const automatic = info.getWatchlistPermissions(client, null);
+    assert.equal(info.buildInfoComponents('123', automatic)[0].toJSON().components.length, 2);
 });
 
 test('watchlist command paginates and permits only admins to remove users', async t => {

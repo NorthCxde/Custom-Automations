@@ -5081,7 +5081,7 @@ client.scanTicketThread = async (thread, {
             client.saveTicketScanState();
         }
 
-        const { resolveUser, fetchInfoData, buildInfoEmbed, buildInfoComponents } = require('./commands/info');
+        const { resolveUser, fetchInfoData, buildInfoEmbed, buildInfoComponents, getWatchlistPermissions } = require('./commands/info');
         const resolvedUsers = new Map();
         const ticketOpenerId = isAutomaticTicket
             ? duplicateReport.findTicketOpenerId(messages, TICKET_REPORTS_BOT_ID)
@@ -5184,7 +5184,7 @@ client.scanTicketThread = async (thread, {
                     })],
                     components: buildInfoComponents(user.id, {
                         alreadyBanned: alreadyBlacklisted, watchlistEntry, username: user.name,
-                        watchlistAdmin: Boolean(interaction && client.hardcodedAdmins.has(interaction.user.id))
+                        ...getWatchlistPermissions(client, interaction)
                     })
                 };
 
@@ -5412,7 +5412,7 @@ client.scanAppealsThread = async (thread, { interaction = null } = {}) => {
         if (!questionnaireMessages.length) return { sentCount: 0 };
 
         const values = getAppealsQuestionnaireValues(questionnaireMessages);
-        const { resolveUser, fetchInfoData, buildInfoEmbed, buildInfoComponents } = require('./commands/info');
+        const { resolveUser, fetchInfoData, buildInfoEmbed, buildInfoComponents, getWatchlistPermissions } = require('./commands/info');
         const resolvedUsers = new Map();
 
         for (const userId of values.userIds) {
@@ -5452,7 +5452,7 @@ client.scanAppealsThread = async (thread, { interaction = null } = {}) => {
                         })],
                         components: buildInfoComponents(user.id, {
                             watchlistEntry: client.watchlist.get(user.id), username: user.name,
-                            watchlistAdmin: client.hardcodedAdmins.has(interaction.user.id)
+                            ...getWatchlistPermissions(client, interaction)
                         }),
                         ephemeral: true
                     };
@@ -6097,7 +6097,7 @@ client.on('interactionCreate', async (interaction) => {
                     embeds: [duplicateEmbed],
                     components: infoCommand.buildInfoComponents(userId, {
                         watchlistEntry: client.watchlist.get(userId), username: infoData.user.name,
-                        watchlistAdmin: client.hardcodedAdmins.has(interaction.user.id)
+                        ...infoCommand.getWatchlistPermissions(client, interaction)
                     })
                 });
 
@@ -6218,7 +6218,7 @@ client.on('interactionCreate', async (interaction) => {
                     embeds: [duplicateEmbed],
                     components: infoCommand.buildInfoComponents(userId, {
                         watchlistEntry: client.watchlist.get(userId), username: infoData.user.name,
-                        watchlistAdmin: client.hardcodedAdmins.has(interaction.user.id)
+                        ...infoCommand.getWatchlistPermissions(client, interaction)
                     })
                 });
 
