@@ -1,7 +1,9 @@
 const {
     SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder,
-    ButtonStyle, StringSelectMenuBuilder, MessageFlags
+    ButtonStyle, StringSelectMenuBuilder, MessageFlags,
+    ModalBuilder, TextInputBuilder, TextInputStyle
 } = require('discord.js');
+const { MAX_NOTE_LENGTH } = require('../lib/watchlist');
 
 const PAGE_SIZE = 10;
 
@@ -22,6 +24,11 @@ function buildPayload(client, page = 0, notice = null) {
                 .setPlaceholder('Remove a user from the watchlist')
                 .addOptions(current.map(entry => ({ label: entry.username, description: entry.id, value: entry.id })))
         ));
+        components.push(new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder().setCustomId(`watchlist_note:${page}`)
+                .setPlaceholder('Add or edit a watchlist note')
+                .addOptions(current.map(entry => ({ label: entry.username, description: entry.id, value: entry.id })))
+        ));
     }
     if (pages > 1) {
         components.push(new ActionRowBuilder().addComponents(
@@ -36,7 +43,7 @@ function buildPayload(client, page = 0, notice = null) {
 
 module.exports = {
     name: 'watchlist',
-    data: new SlashCommandBuilder().setName('watchlist').setDescription('View and remove watchlisted Roblox users.'),
+    data: new SlashCommandBuilder().setName('watchlist').setDescription('View, annotate or remove watchlisted Roblox users.'),
     async executeInteraction({ client, interaction }) {
         if (!client.hardcodedAdmins.has(interaction.user.id)) {
             return interaction.reply({ content: 'Only bot admins can use the watchlist.', flags: MessageFlags.Ephemeral });
@@ -52,6 +59,22 @@ module.exports = {
         if (!Number.isSafeInteger(page) || page < 0) {
             return interaction.reply({ content: 'Invalid watchlist page.', flags: MessageFlags.Ephemeral });
         }
+        if (action === 'watchlist_note') {
+            const id = interaction.values?.[0];
+            const entry = /^\d+$/.test(id || '') ? client.watchlist.get(id) : null;
+            if (!entry) {
+                return interaction.reply({ content: 'That user is no longer on the watchlist.', flags: MessageFlags.Ephemeral });
+            }
+            const input = new TextInputBuilder().setCustomId('note')
+                .setLabel('Context note (blank to clear)')
+                .setStyle(TextInputStyle.Paragraph).setRequired(false)
+                .setMaxLength(MAX_NOTE_LENGTH);
+            if (entry.note) input.setValue(entry.note);
+            return interaction.showModal(new ModalBuilder()
+                .setCustomId(`watchlist_note_modal:${page}:${id}`)
+                .setTitle(`Watchlist note: ${entry.username}`)
+                .addComponents(new ActionRowBuilder().addComponents(input)));
+        }
         if (action === 'watchlist_remove') {
             const id = interaction.values?.[0];
             if (!/^\d+$/.test(id || '')) {
@@ -61,6 +84,28 @@ module.exports = {
             return interaction.update(buildPayload(client, page, removed ? `Removed ${id} from the watchlist.` : 'That user is no longer on the watchlist.'));
         }
         return interaction.update(buildPayload(client, page));
+    },
+    async handleModalSubmit({ client, interaction }) {
+        if (!client.hardcodedAdmins.has(interaction.user.id)) {
+            return interaction.reply({ content: 'Only bot admins can edit watchlist notes.', flags: MessageFlags.Ephemeral });
+        }
+        const [, rawPage, id] = interaction.customId.split(':');
+        const page = Number(rawPage);
+        if (!Number.isSafeInteger(page) || page < 0 || !/^\d+$/.test(id || '')) {
+            return interaction.reply({ content: 'Invalid watchlist note action.', flags: MessageFlags.Ephemeral });
+        }
+        if (!client.watchlist.get(id)) {
+            return interaction.reply({ content: 'That user is no longer on the watchlist.', flags: MessageFlags.Ephemeral });
+        }
+        const note = interaction.fields.getTextInputValue('note');
+        if (note.length > MAX_NOTE_LENGTH) {
+            return interaction.reply({ content: `Notes must be at most ${MAX_NOTE_LENGTH} characters.`, flags: MessageFlags.Ephemeral });
+        }
+        client.watchlist.setNote(id, note);
+        return interaction.reply({
+            ...buildPayload(client, page, note.trim() ? `Saved watchlist note for ${id}.` : `Cleared watchlist note for ${id}.`),
+            flags: MessageFlags.Ephemeral
+        });
     },
     buildPayload
 };

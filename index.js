@@ -5714,6 +5714,9 @@ client.on('interactionCreate', async (interaction) => {
     if (await blacklistActions.handleWeekInteraction(client, interaction)) return;
 
     if (interaction.isModalSubmit()) {
+        if (interaction.customId.startsWith('watchlist_note_modal:')) {
+            return await client.slashCommands.get('watchlist').handleModalSubmit({ client, interaction });
+        }
         if (interaction.customId.startsWith('forumping_close_reason_modal:')) {
             if (!interaction.guild || !interaction.channel?.isThread()) {
                 return interaction.reply({ content: 'This action must be used inside a forum post.', ephemeral: true });
@@ -7186,7 +7189,7 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isStringSelectMenu()) {
-        if (interaction.customId.startsWith('watchlist_remove:')) {
+        if (interaction.customId.startsWith('watchlist_remove:') || interaction.customId.startsWith('watchlist_note:')) {
             return await client.slashCommands.get('watchlist').handleInteraction({ client, interaction });
         }
         if (interaction.customId.startsWith('manage_')) {

@@ -245,13 +245,14 @@ function buildInfoEmbed(user, avatarUrl, gameActivity, trelloCards = [], {
 }
 
 function setWatchlistNotice(embed, entry, automatic = false) {
-    const fields = (embed.data.fields || []).filter(field => field.name !== '🚨User Is On Watchlist');
+    const fields = (embed.data.fields || []).filter(field =>
+        field.name !== '🚨User Is On Watchlist' && !(field.name === '\u200b' && field.value === '\u200b'));
     embed.setFields(fields);
     if (!entry) return embed;
     const timestamp = Math.floor(new Date(entry.addedAt).getTime() / 1000);
-    return embed.addFields({
+    return embed.addFields({ name: '\u200b', value: '\u200b' }, {
         name: '🚨User Is On Watchlist',
-        value: `Added <t:${timestamp}:F>${automatic ? '\nLet a higher up handle this ticket' : ''}`
+        value: `Added <t:${timestamp}:F>${entry.note ? `\n${entry.note}` : ''}${automatic ? '\nLet a higher up handle this ticket' : ''}`
     });
 }
 

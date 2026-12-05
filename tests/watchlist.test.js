@@ -45,8 +45,9 @@ test('admin info toggle updates the private embed and denies non-admins', async 
     assert.equal(info.buildInfoComponents('123')[0].toJSON().components.length, 2);
     interaction.user.id = 'admin';
     await info.handleWatchlistButton({ client, interaction });
-    assert.equal(updates[0].embeds[0].toJSON().fields[0].name, '🚨User Is On Watchlist');
-    assert.match(updates[0].embeds[0].toJSON().fields[0].value, /Added <t:\d+:F>/);
+    assert.deepEqual(updates[0].embeds[0].toJSON().fields[0], { name: '\u200b', value: '\u200b' });
+    assert.equal(updates[0].embeds[0].toJSON().fields[1].name, '🚨User Is On Watchlist');
+    assert.match(updates[0].embeds[0].toJSON().fields[1].value, /Added <t:\d+:F>/);
     assert.equal(updates[0].components[0].toJSON().components[2].label, 'Remove From Watchlist');
     interaction.message.embeds = [updates[0].embeds[0]];
     interaction.customId = 'info_watchlist:remove:123:ExampleUser';
@@ -60,9 +61,9 @@ test('automatic info includes higher-up instruction only for watchlisted users',
     const watchlistEntry = { addedAt: '2026-12-05T17:00:00.000Z' };
     const manual = info.buildInfoEmbed(user, null, 'No game history', [], { watchlistEntry }).toJSON();
     const automatic = info.buildInfoEmbed(user, null, 'No game history', [], { watchlistEntry, automatic: true }).toJSON();
-    assert.match(manual.fields[0].value, /<t:1796490000:F>/);
-    assert.doesNotMatch(manual.fields[0].value, /higher up/);
-    assert.match(automatic.fields[0].value, /Let a higher up handle this ticket/);
+    assert.match(manual.fields[1].value, /<t:1796490000:F>/);
+    assert.doesNotMatch(manual.fields[1].value, /higher up/);
+    assert.match(automatic.fields[1].value, /Let a higher up handle this ticket/);
 });
 
 test('watchlist command paginates and permits only admins to remove users', async t => {
@@ -84,4 +85,49 @@ test('watchlist command paginates and permits only admins to remove users', asyn
     await watchlistCommand.handleInteraction({ client, interaction });
     assert.equal(list.list().length, 10);
     assert.match(updates[0].content, /Removed 100/);
+});
+
+test('notes persist without changing the added date and appear beneath it in info', t => {
+    const { list, file } = store(t);
+    const added = list.add('123', 'ExampleUser');
+    list.setNote('123', '  Review their previous reports  ');
+    const restored = createWatchlist(file);
+    assert.equal(restored.get('123').addedAt, added.addedAt);
+    assert.equal(restored.get('123').note, 'Review their previous reports');
+    const user = { id: 123, name: 'ExampleUser', created: '2020-01-01T00:00:00Z' };
+    const embed = info.buildInfoEmbed(user, null, 'No game history', [], {
+        watchlistEntry: restored.get('123'), automatic: true
+    }).toJSON();
+    assert.match(embed.fields[1].value, /^Added <t:\d+:F>\nReview their previous reports\nLet a higher up handle this ticket$/);
+    restored.setNote('123', '');
+    assert.equal(createWatchlist(file).get('123').note, '');
+});
+
+test('note editor pre-fills existing notes and restricts changes to admins', async t => {
+    const { list } = store(t);
+    list.add('123', 'ExampleUser');
+    list.setNote('123', 'Existing context');
+    const client = { watchlist: list, hardcodedAdmins: new Set(['admin']) };
+    const replies = [];
+    let modal;
+    const interaction = {
+        user: { id: 'admin' }, values: ['123'], customId: 'watchlist_note:0',
+        showModal: async value => { modal = value.toJSON(); },
+        reply: async value => replies.push(value)
+    };
+    await watchlistCommand.handleInteraction({ client, interaction });
+    assert.equal(modal.components[0].components[0].value, 'Existing context');
+    interaction.customId = modal.custom_id;
+    interaction.fields = { getTextInputValue: () => 'Updated context' };
+    interaction.user.id = 'mod';
+    await watchlistCommand.handleModalSubmit({ client, interaction });
+    assert.equal(list.get('123').note, 'Existing context');
+    assert.match(replies.at(-1).content, /Only bot admins/);
+    interaction.user.id = 'admin';
+    await watchlistCommand.handleModalSubmit({ client, interaction });
+    assert.equal(list.get('123').note, 'Updated context');
+    list.remove('123');
+    await watchlistCommand.handleModalSubmit({ client, interaction });
+    assert.equal(list.get('123'), null);
+    assert.match(replies.at(-1).content, /no longer on the watchlist/);
 });

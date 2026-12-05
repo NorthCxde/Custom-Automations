@@ -23,7 +23,7 @@ Use `/setcontentchannel` to select the text channel for creator links. HTTP(S) l
 
 ## Roblox watchlist
 
-Bot admins can add or remove a Roblox user with the private toggle on `/info`, and view or remove users with `/watchlist`. Watchlist membership is shared across servers and saved in `data/watchlist.json`; keep this file across deployments. Info embeds show the date added, and automatic ticket info also asks for a higher-up to handle the ticket. Watchlisted duplicate reports stay open for review, including during reconciliation. Existing messages are not retroactively updated. Restart or run `/synccommands` to register `/watchlist`.
+Bot admins can add or remove a Roblox user with the private toggle on `/info`, and view or remove users with `/watchlist`. Use the note dropdown in `/watchlist` to add or edit a context note (up to 800 characters); submit a blank note to clear it. Notes appear beneath the added date in new info embeds without changing that date. Watchlist membership is shared across servers and saved in `data/watchlist.json`; keep this file across deployments. Info embeds show the date added, and automatic ticket info also asks for a higher-up to handle the ticket. Watchlisted duplicate reports stay open for review, including during reconciliation. Existing messages are not retroactively updated. Restart or run `/synccommands` to register `/watchlist`.
 
 ## Forum Automod
 
