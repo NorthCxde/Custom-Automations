@@ -45,14 +45,14 @@ test('admin info toggle updates the private embed and denies non-admins', async 
     assert.equal(info.buildInfoComponents('123')[0].toJSON().components.length, 2);
     interaction.user.id = 'admin';
     await info.handleWatchlistButton({ client, interaction });
-    assert.deepEqual(updates[0].embeds[0].toJSON().fields[0], { name: '\u200b', value: '\u200b' });
-    assert.equal(updates[0].embeds[0].toJSON().fields[1].name, '🚨User Is On Watchlist');
-    assert.match(updates[0].embeds[0].toJSON().fields[1].value, /Added <t:\d+:F>/);
+    assert.equal(updates[0].embeds[0].toJSON().fields.length, 0);
+    assert.match(updates[0].embeds[0].toJSON().description, /• None\n\n\*\*🚨User Is On Watchlist\*\*\nAdded <t:\d+:F>/);
     assert.equal(updates[0].components[0].toJSON().components[2].label, 'Remove From Watchlist');
     interaction.message.embeds = [updates[0].embeds[0]];
     interaction.customId = 'info_watchlist:remove:123:ExampleUser';
     await info.handleWatchlistButton({ client, interaction });
     assert.equal(updates[1].embeds[0].toJSON().fields.length, 0);
+    assert.doesNotMatch(updates[1].embeds[0].toJSON().description, /User Is On Watchlist/);
     assert.equal(list.get('123'), null);
 });
 
@@ -61,9 +61,9 @@ test('automatic info includes higher-up instruction only for watchlisted users',
     const watchlistEntry = { addedAt: '2026-12-05T17:00:00.000Z' };
     const manual = info.buildInfoEmbed(user, null, 'No game history', [], { watchlistEntry }).toJSON();
     const automatic = info.buildInfoEmbed(user, null, 'No game history', [], { watchlistEntry, automatic: true }).toJSON();
-    assert.match(manual.fields[1].value, /<t:1796490000:F>/);
-    assert.doesNotMatch(manual.fields[1].value, /higher up/);
-    assert.match(automatic.fields[1].value, /Let a higher up handle this ticket/);
+    assert.match(manual.description, /<t:1796490000:F>/);
+    assert.doesNotMatch(manual.description, /higher up/);
+    assert.match(automatic.description, /\n• Let a higher up handle this ticket/);
 });
 
 test('watchlist command paginates and permits only admins to remove users', async t => {
@@ -98,7 +98,7 @@ test('notes persist without changing the added date and appear beneath it in inf
     const embed = info.buildInfoEmbed(user, null, 'No game history', [], {
         watchlistEntry: restored.get('123'), automatic: true
     }).toJSON();
-    assert.match(embed.fields[1].value, /^Added <t:\d+:F>\nReview their previous reports\nLet a higher up handle this ticket$/);
+    assert.match(embed.description, /Added <t:\d+:F>\nReview their previous reports\n• Let a higher up handle this ticket$/);
     restored.setNote('123', '');
     assert.equal(createWatchlist(file).get('123').note, '');
 });

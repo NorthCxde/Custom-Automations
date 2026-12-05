@@ -248,12 +248,14 @@ function setWatchlistNotice(embed, entry, automatic = false) {
     const fields = (embed.data.fields || []).filter(field =>
         field.name !== '🚨User Is On Watchlist' && !(field.name === '\u200b' && field.value === '\u200b'));
     embed.setFields(fields);
+    const marker = '\n\n**🚨User Is On Watchlist**\n';
+    const description = embed.data.description || '';
+    const index = description.indexOf(marker);
+    const base = index === -1 ? description : description.slice(0, index);
+    embed.setDescription(base);
     if (!entry) return embed;
     const timestamp = Math.floor(new Date(entry.addedAt).getTime() / 1000);
-    return embed.addFields({ name: '\u200b', value: '\u200b' }, {
-        name: '🚨User Is On Watchlist',
-        value: `Added <t:${timestamp}:F>${entry.note ? `\n${entry.note}` : ''}${automatic ? '\nLet a higher up handle this ticket' : ''}`
-    });
+    return embed.setDescription(`${base}${marker}Added <t:${timestamp}:F>${entry.note ? `\n${entry.note}` : ''}${automatic ? '\n• Let a higher up handle this ticket' : ''}`);
 }
 
 async function fetchInfoData(userId, discordUserId, options = {}) {
