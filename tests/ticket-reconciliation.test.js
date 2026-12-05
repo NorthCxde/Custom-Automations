@@ -61,6 +61,13 @@ test('reconciliation closes a blacklisted single-embed ticket without any Roblox
     assert.equal(global.fetch.mock.callCount(), 0);
 });
 
+test('reconciliation keeps watchlisted duplicate reports open', async () => {
+    const { options, events } = fixture();
+    options.isWatchlisted = () => true;
+    assert.deepEqual(await reconcileTicket(options), {});
+    assert.deepEqual(events, []);
+});
+
 test('reconciliation keeps multi-user, unbanned, cancelled, missing-opener and out-of-scope tickets open', async () => {
     const cases = [
         f => f.messages.set('30', info('987654321')),

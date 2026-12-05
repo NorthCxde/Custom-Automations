@@ -36,6 +36,7 @@ const { GameStatistics } = require('./lib/game-statistics');
 const duplicateReport = require('./lib/duplicate-report');
 const { warnAboutOldVideos } = require('./lib/video-age');
 const { handleForumPost, handleForumRevoke, REVOKE_PREFIX } = require('./lib/forum-automod');
+const { createWatchlist } = require('./lib/watchlist');
 const { GAMES: ROBLOX_GAMES, fetchGameData: fetchRobloxGameData } = require('./lib/roblox-game');
 const https = require("https");
 const { DEFAULT_INFRACTION_RULES, sanitizeInfractionRules, cloneInfractionRules, cloneInfractionRule, parseDurationMs } = require('./infractions');
@@ -116,7 +117,8 @@ const ADMIN_ONLY_COMMAND_NAMES = new Set([
     'linkaccounts',
     'addinfraction',
     'removemod',
-    'summary'
+    'summary',
+    'watchlist'
 ]);
 const DEFAULT_PUBLIC_COMMAND_NAMES = new Set(['profile', 'avatar', 'remind', 'pumpkinmask']);
 const MANUAL_MODERATOR_COMMAND_NAMES = new Set(['info', 'search', 'recentbans', 'quota', 'register', 'viewinfractions']);
@@ -283,6 +285,7 @@ patchInteractionResponseOptions(ModalSubmitInteraction.prototype);
 client.commands = new Map();
 const commandsPath = path.join(__dirname, "commands");
 const dataPath = path.join(__dirname, "data");
+client.watchlist = createWatchlist(path.join(dataPath, 'watchlist.json'));
 const permsFile = path.join(dataPath, "perms.json");
 const logsFile = path.join(dataPath, "logs.json");
 const modLogsFile = path.join(dataPath, "modlogs.json");
@@ -5167,12 +5170,17 @@ client.scanTicketThread = async (thread, {
                 }
                 const { avatarUrl, gameActivity, trelloCards } = infoData;
                 if (!isAllowedTicketRobloxUser(user, gameActivity)) continue;
+                const watchlistEntry = client.watchlist.get(user.id);
                 const payload = {
                     embeds: [buildInfoEmbed(user, avatarUrl, gameActivity, trelloCards, {
                         showTrelloCards: Boolean(interaction),
-                        status: alreadyBlacklisted ? '⚠️Already Banned' : null
+                        status: alreadyBlacklisted ? '⚠️Already Banned' : null,
+                        watchlistEntry, automatic: !interaction
                     })],
-                    components: buildInfoComponents(user.id, { alreadyBanned: alreadyBlacklisted })
+                    components: buildInfoComponents(user.id, {
+                        alreadyBanned: alreadyBlacklisted, watchlistEntry, username: user.name,
+                        watchlistAdmin: Boolean(interaction && client.hardcodedAdmins.has(interaction.user.id))
+                    })
                 };
 
                 let sent = false;
@@ -5208,7 +5216,8 @@ client.scanTicketThread = async (thread, {
         }
 
         const shouldCloseDuplicate = duplicateReport.shouldAutoCloseDuplicate({
-            isAutomaticTicket, interaction, openerId: ticketOpenerId, sentEmbedCount: eligibleEmbedCount
+            isAutomaticTicket, interaction, openerId: ticketOpenerId, sentEmbedCount: eligibleEmbedCount,
+            watchlisted: Boolean(duplicateCandidate && client.watchlist.get(duplicateCandidate.user.id))
         });
         if (duplicateCandidate && shouldCloseDuplicate) {
             const opener = {
@@ -5218,7 +5227,9 @@ client.scanTicketThread = async (thread, {
                     return user.send(content);
                 }
             };
-            const closeResult = await duplicateReport.notifyAndCloseDuplicate({ thread, opener });
+            const closeResult = await duplicateReport.notifyAndCloseDuplicate({
+                thread, opener, shouldKeepOpen: () => Boolean(client.watchlist.get(duplicateCandidate.user.id))
+            });
             console.log(closeResult.cancelled
                 ? `Automatic closure cancelled for duplicate ticket ${thread.id}; Roblox user ${duplicateCandidate.user.id} is listed in ${duplicateCandidate.blacklistCard.listName}.`
                 : `Automatically closed duplicate ticket ${thread.id}; Roblox user ${duplicateCandidate.user.id} is listed in ${duplicateCandidate.blacklistCard.listName}.`);
@@ -5270,7 +5281,8 @@ client.reconcileOpenReportTickets = async ({ force = false } = {}) => {
             try {
                 const result = await duplicateReport.reconcileTicket({
                     thread, botId: client.user.id, reportsBotId: TICKET_REPORTS_BOT_ID,
-                    blacklistCards, fetchUser: id => client.users.fetch(id)
+                    blacklistCards, fetchUser: id => client.users.fetch(id),
+                    isWatchlisted: id => Boolean(client.watchlist.get(id))
                 });
                 summary.scannedTicketCount++;
                 if (result.duplicateClosed || result.closeCancelled) summary.duplicateNoticeCount++;
@@ -5430,8 +5442,13 @@ client.scanAppealsThread = async (thread, { interaction = null } = {}) => {
 
                 if (interaction) {
                     const payload = {
-                        embeds: [buildInfoEmbed(user, infoData.avatarUrl, infoData.gameActivity, infoData.trelloCards || [], { showTrelloCards: true })],
-                        components: buildInfoComponents(user.id),
+                        embeds: [buildInfoEmbed(user, infoData.avatarUrl, infoData.gameActivity, infoData.trelloCards || [], {
+                            showTrelloCards: true, watchlistEntry: client.watchlist.get(user.id)
+                        })],
+                        components: buildInfoComponents(user.id, {
+                            watchlistEntry: client.watchlist.get(user.id), username: user.name,
+                            watchlistAdmin: client.hardcodedAdmins.has(interaction.user.id)
+                        }),
                         ephemeral: true
                     };
                     await interaction.followUp(payload);
@@ -5949,6 +5966,12 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isButton()) {
+        if (interaction.customId.startsWith('info_watchlist:')) {
+            return await client.slashCommands.get('info').handleWatchlistButton({ client, interaction });
+        }
+        if (interaction.customId.startsWith('watchlist_page:')) {
+            return await client.slashCommands.get('watchlist').handleInteraction({ client, interaction });
+        }
         if (interaction.customId.startsWith(REVOKE_PREFIX)) {
             return handleForumRevoke(client, interaction);
         }
@@ -6059,11 +6082,15 @@ client.on('interactionCreate', async (interaction) => {
                     infoData.user,
                     infoData.avatarUrl,
                     infoData.gameActivity,
-                    existingCards.filter(card => card.id !== targetCard.id)
+                    existingCards.filter(card => card.id !== targetCard.id),
+                    { watchlistEntry: client.watchlist.get(userId) }
                 );
                 await interaction.editReply({
                     embeds: [duplicateEmbed],
-                    components: infoCommand.buildInfoComponents(userId)
+                    components: infoCommand.buildInfoComponents(userId, {
+                        watchlistEntry: client.watchlist.get(userId), username: infoData.user.name,
+                        watchlistAdmin: client.hardcodedAdmins.has(interaction.user.id)
+                    })
                 });
 
                 return;
@@ -6175,12 +6202,16 @@ client.on('interactionCreate', async (interaction) => {
                     infoData.user,
                     infoData.avatarUrl,
                     infoData.gameActivity,
-                    allTrelloCards
+                    allTrelloCards,
+                    { watchlistEntry: client.watchlist.get(userId) }
                 );
                 await interaction.editReply({
                     content: '',
                     embeds: [duplicateEmbed],
-                    components: infoCommand.buildInfoComponents(userId)
+                    components: infoCommand.buildInfoComponents(userId, {
+                        watchlistEntry: client.watchlist.get(userId), username: infoData.user.name,
+                        watchlistAdmin: client.hardcodedAdmins.has(interaction.user.id)
+                    })
                 });
 
                 const gameNameMap = {
@@ -7155,6 +7186,9 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isStringSelectMenu()) {
+        if (interaction.customId.startsWith('watchlist_remove:')) {
+            return await client.slashCommands.get('watchlist').handleInteraction({ client, interaction });
+        }
         if (interaction.customId.startsWith('manage_')) {
             if (!HARD_CODED_ADMINS.includes(interaction.user.id)) {
                 return interaction.reply({ content: 'Only the bot admins can use this action.', ephemeral: true });

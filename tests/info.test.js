@@ -257,7 +257,10 @@ test('existing username lookup still shows profile info and Ban/Unban buttons', 
     });
     // This synthetic moderator has no registered Trello credentials.
     const request = interaction({ user: 'Original' });
-    await command.executeInteraction({ interaction: request });
+    await command.executeInteraction({
+        interaction: request,
+        client: { hardcodedAdmins: new Set(), watchlist: { get: () => null } }
+    });
     const payload = request.replies.at(-1);
     assert.equal(payload.embeds[0].toJSON().title, 'Original');
     assert.deepEqual(payload.components[0].toJSON().components.map(button => button.label), ['Ban', 'Unban']);

@@ -100,7 +100,8 @@ const ADMIN_SLASH_COMMAND_NAMES = new Set([
     'publicperms',
     'setinvitelogs',
     'infractions',
-    'unban'
+    'unban',
+    'watchlist'
 ]);
 const ALWAYS_PUBLIC_SLASH_COMMAND_NAMES = new Set(['remind']);
 

@@ -63,6 +63,25 @@ test('automatic duplicate closure is restricted to one sent info embed in automa
     assert.equal(shouldAutoCloseDuplicate({ ...base, isAutomaticTicket: false }), false);
     assert.equal(shouldAutoCloseDuplicate({ ...base, interaction: {} }), false);
     assert.equal(shouldAutoCloseDuplicate({ ...base, openerId: null }), false);
+    assert.equal(shouldAutoCloseDuplicate({ ...base, watchlisted: true }), false);
+});
+
+test('watchlisting during the closure countdown keeps the ticket open', async () => {
+    const events = [];
+    const thread = {
+        id: '123',
+        send: async () => ({ edit: async payload => events.push(payload.content) }),
+        setLocked: async () => events.push('locked'),
+        setArchived: async () => events.push('archived')
+    };
+    const result = await notifyAndCloseDuplicate({
+        thread, opener: { id: '456', send: async () => {} },
+        waitForDecision: async () => false, shouldKeepOpen: () => true
+    });
+    assert.equal(result.cancelled, true);
+    assert.equal(result.closed, false);
+    assert.match(events[0], /user is on the watchlist/);
+    assert.equal(events.length, 1);
 });
 
 test('duplicate notice has a red Dont Close button that is available only during the countdown', async () => {

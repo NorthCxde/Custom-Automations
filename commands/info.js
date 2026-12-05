@@ -195,7 +195,7 @@ function formatDueCountdown(value) {
 }
 
 function buildInfoEmbed(user, avatarUrl, gameActivity, trelloCards = [], {
-    showTrelloCards = true, status = null
+    showTrelloCards = true, status = null, watchlistEntry = null, automatic = false
 } = {}) {
     const username = String(user.name || 'Unknown');
     const displayName = String(user.displayName || '').trim();
@@ -239,8 +239,20 @@ function buildInfoEmbed(user, avatarUrl, gameActivity, trelloCards = [], {
         .setTitle(titleName)
         .setThumbnail(avatarUrl || null)
         .setDescription(description);
+    setWatchlistNotice(embed, watchlistEntry, automatic);
 
     return embed;
+}
+
+function setWatchlistNotice(embed, entry, automatic = false) {
+    const fields = (embed.data.fields || []).filter(field => field.name !== '🚨User Is On Watchlist');
+    embed.setFields(fields);
+    if (!entry) return embed;
+    const timestamp = Math.floor(new Date(entry.addedAt).getTime() / 1000);
+    return embed.addFields({
+        name: '🚨User Is On Watchlist',
+        value: `Added <t:${timestamp}:F>${automatic ? '\nLet a higher up handle this ticket' : ''}`
+    });
 }
 
 async function fetchInfoData(userId, discordUserId, options = {}) {
@@ -253,7 +265,7 @@ async function fetchInfoData(userId, discordUserId, options = {}) {
     return { user, avatarUrl, gameActivity, trelloCards };
 }
 
-function buildInfoComponents(userId, { alreadyBanned = false } = {}) {
+function buildInfoComponents(userId, { alreadyBanned = false, watchlistAdmin = false, watchlistEntry = null, username = '' } = {}) {
     const buttons = [];
     if (!alreadyBanned) {
         buttons.push(new ButtonBuilder()
@@ -265,6 +277,12 @@ function buildInfoComponents(userId, { alreadyBanned = false } = {}) {
         .setCustomId(`info_unban_menu:${userId}`)
         .setLabel('Unban')
         .setStyle(ButtonStyle.Secondary));
+    if (watchlistAdmin) {
+        buttons.push(new ButtonBuilder()
+            .setCustomId(`info_watchlist:${watchlistEntry ? 'remove' : 'add'}:${userId}:${username}`)
+            .setLabel(watchlistEntry ? 'Remove From Watchlist' : 'Add To Watchlist')
+            .setStyle(watchlistEntry ? ButtonStyle.Danger : ButtonStyle.Primary));
+    }
     return [new ActionRowBuilder().addComponents(buttons)];
 }
 
@@ -514,7 +532,7 @@ module.exports = {
                 .setDescription('Roblox user ID or username')
                 .setRequired(true)
         ),
-    async executeInteraction({ interaction }) {
+    async executeInteraction({ client, interaction }) {
         try {
             const input = interaction.options.getString('user', true).trim();
             if (!input) {
@@ -526,10 +544,13 @@ module.exports = {
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });
             const user = await resolveUser(input);
             const { avatarUrl, gameActivity, trelloCards } = await fetchInfoData(user.id, interaction.user.id);
+            const watchlistEntry = client.watchlist.get(user.id);
 
             return interaction.editReply({
-                embeds: [buildInfoEmbed(user, avatarUrl, gameActivity, trelloCards)],
-                components: buildInfoComponents(user.id)
+                embeds: [buildInfoEmbed(user, avatarUrl, gameActivity, trelloCards, { watchlistEntry })],
+                components: buildInfoComponents(user.id, {
+                    watchlistEntry, username: user.name, watchlistAdmin: client.hardcodedAdmins.has(interaction.user.id)
+                })
             });
         } catch (err) {
             console.error('Failed to fetch Roblox user info:', err);
@@ -542,6 +563,28 @@ module.exports = {
             }
             return interaction.editReply({ content: message });
         }
+    },
+    async handleWatchlistButton({ client, interaction }) {
+        if (!client.hardcodedAdmins.has(interaction.user.id)) {
+            return interaction.reply({ content: 'Only bot admins can change the watchlist.', flags: MessageFlags.Ephemeral });
+        }
+        const [, action, id, username] = interaction.customId.split(':');
+        if (!['add', 'remove'].includes(action) || !/^\d+$/.test(id || '')
+            || !/^[A-Za-z0-9_]{1,20}$/.test(username || '')
+            || !interaction.message.flags.has(MessageFlags.Ephemeral) || !interaction.message.embeds?.[0]) {
+            return interaction.reply({ content: 'Invalid watchlist action.', flags: MessageFlags.Ephemeral });
+        }
+        if (action === 'add') client.watchlist.add(id, username);
+        else client.watchlist.remove(id);
+        const watchlistEntry = client.watchlist.get(id);
+        const embed = EmbedBuilder.from(interaction.message.embeds[0]);
+        setWatchlistNotice(embed, watchlistEntry);
+        const alreadyBanned = !interaction.message.components.some(row =>
+            row.components.some(button => button.customId === `info_blacklist_menu:${id}`));
+        return interaction.update({
+            embeds: [embed],
+            components: buildInfoComponents(id, { alreadyBanned, watchlistAdmin: true, watchlistEntry, username })
+        });
     },
     resolveUser,
     fetchInfoData,
