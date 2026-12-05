@@ -8,6 +8,7 @@ const {
     escapeMarkdown
 } = require('discord.js');
 const { randomUUID } = require('node:crypto');
+const { requiresWatchlistReview } = require('../lib/watchlist');
 
 const ROBLOX_USERS_API = 'https://users.roblox.com/v1';
 const ROBLOX_PEOPLE_SEARCH_API = 'https://apis.roblox.com/search-api/omni-search';
@@ -255,7 +256,7 @@ function setWatchlistNotice(embed, entry, automatic = false) {
     embed.setDescription(base);
     if (!entry) return embed;
     const timestamp = Math.floor(new Date(entry.addedAt).getTime() / 1000);
-    return embed.setDescription(`${base}${marker}Added <t:${timestamp}:F>${entry.note ? `\n${entry.note}` : ''}${automatic ? '\n• Let a higher up handle this ticket' : ''}`);
+    return embed.setDescription(`${base}${marker}Added <t:${timestamp}:F>${entry.note ? `\n${entry.note}` : ''}${automatic && requiresWatchlistReview(entry) ? '\n• Let a higher up handle this ticket' : ''}`);
 }
 
 async function fetchInfoData(userId, discordUserId, options = {}) {

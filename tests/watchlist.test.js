@@ -81,7 +81,7 @@ test('admin info toggle updates the private embed and denies non-admins', async 
     assert.equal(list.get('123'), null);
 });
 
-test('automatic info includes higher-up instruction only for watchlisted users', () => {
+test('automatic info includes higher-up instruction only for custom and legacy watchlist entries', () => {
     const user = { id: 123, name: 'ExampleUser', created: '2020-01-01T00:00:00Z' };
     const watchlistEntry = { addedAt: '2026-12-05T17:00:00.000Z' };
     const manual = info.buildInfoEmbed(user, null, 'No game history', [], { watchlistEntry }).toJSON();
@@ -89,6 +89,13 @@ test('automatic info includes higher-up instruction only for watchlisted users',
     assert.match(manual.description, /<t:1796490000:F>/);
     assert.doesNotMatch(manual.description, /higher up/);
     assert.match(automatic.description, /\n• Let a higher up handle this ticket/);
+    for (const kind of ['normal', 'custom']) {
+        const embed = info.buildInfoEmbed(user, null, 'No game history', [], {
+            watchlistEntry: { ...watchlistEntry, kind, note: 'Context note' }, automatic: true
+        }).toJSON();
+        assert.match(embed.description, /\*\*🚨User Is On Watchlist\*\*\nAdded <t:1796490000:F>\nContext note/);
+        assert.equal(embed.description.includes('Let a higher up handle this ticket'), kind === 'custom');
+    }
 });
 
 test('legacy entries remain custom and custom additions override normal entries without losing context', t => {

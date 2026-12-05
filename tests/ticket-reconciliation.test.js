@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { MessageType } = require('discord.js');
 const { reconcileTicket, REPORTED_MESSAGE } = require('../lib/duplicate-report');
 const { buildInfoEmbed, fetchTrelloBlacklistSnapshot } = require('../commands/info');
+const { requiresWatchlistReview } = require('../lib/watchlist');
 
 const BOT = 'automation';
 const REPORTS = 'reports';
@@ -61,11 +62,22 @@ test('reconciliation closes a blacklisted single-embed ticket without any Roblox
     assert.equal(global.fetch.mock.callCount(), 0);
 });
 
-test('reconciliation keeps watchlisted duplicate reports open', async () => {
-    const { options, events } = fixture();
-    options.isWatchlisted = () => true;
-    assert.deepEqual(await reconcileTicket(options), {});
-    assert.deepEqual(events, []);
+test('reconciliation keeps custom and legacy watchlist reports open but closes normal duplicates', async () => {
+    for (const entry of [{ kind: 'custom' }, {}, { kind: 'normal' }]) {
+        const { options, events } = fixture();
+        options.isWatchlisted = id => {
+            assert.equal(id, USER);
+            return requiresWatchlistReview(entry);
+        };
+        const result = await reconcileTicket(options);
+        if (entry.kind === 'normal') {
+            assert.equal(result.duplicateClosed, true);
+            assert.deepEqual(events, ['dm', 'notice', 'locked', 'archived']);
+        } else {
+            assert.deepEqual(result, {});
+            assert.deepEqual(events, []);
+        }
+    }
 });
 
 test('reconciliation keeps multi-user, unbanned, cancelled, missing-opener and out-of-scope tickets open', async () => {

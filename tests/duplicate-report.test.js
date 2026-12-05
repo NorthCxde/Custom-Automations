@@ -8,6 +8,7 @@ const {
 } = require('../lib/duplicate-report');
 
 const REPORTS_BOT = '1325579039888511056';
+const { requiresWatchlistReview } = require('../lib/watchlist');
 
 function addMessage(id, { authorId = REPORTS_BOT, type = MessageType.RecipientAdd, mentions = [] } = {}) {
     return {
@@ -64,6 +65,38 @@ test('automatic duplicate closure is restricted to one sent info embed in automa
     assert.equal(shouldAutoCloseDuplicate({ ...base, interaction: {} }), false);
     assert.equal(shouldAutoCloseDuplicate({ ...base, openerId: null }), false);
     assert.equal(shouldAutoCloseDuplicate({ ...base, watchlisted: true }), false);
+    for (const entry of [null, { kind: 'normal' }, { kind: 'custom' }, {}]) {
+        assert.equal(shouldAutoCloseDuplicate({ ...base, watchlisted: requiresWatchlistReview(entry) }),
+            !entry || entry.kind === 'normal');
+    }
+});
+
+test('normal watchlisting allows countdown closure unless promoted to custom during the countdown', async () => {
+    for (const promoted of [false, true]) {
+        let entry = { kind: 'normal' };
+        const events = [];
+        const result = await notifyAndCloseDuplicate({
+            thread: {
+                id: '123',
+                send: async () => ({ edit: async payload => events.push(payload.content) }),
+                setLocked: async () => events.push('locked'),
+                setArchived: async () => events.push('archived')
+            },
+            opener: { id: '456', send: async () => {} },
+            waitForDecision: async () => {
+                if (promoted) entry = { kind: 'custom' };
+                return false;
+            },
+            shouldKeepOpen: () => requiresWatchlistReview(entry)
+        });
+        assert.equal(result.closed, !promoted);
+        if (promoted) {
+            assert.match(events[0], /Let a higher up handle this ticket/);
+            assert.equal(events.length, 1);
+        } else {
+            assert.deepEqual(events, ['locked', 'archived']);
+        }
+    }
 });
 
 test('watchlisting during the closure countdown keeps the ticket open', async () => {

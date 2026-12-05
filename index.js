@@ -36,7 +36,7 @@ const { GameStatistics } = require('./lib/game-statistics');
 const duplicateReport = require('./lib/duplicate-report');
 const { warnAboutOldVideos } = require('./lib/video-age');
 const { handleForumPost, handleForumRevoke, REVOKE_PREFIX } = require('./lib/forum-automod');
-const { createWatchlist, markWatchlistedTicket } = require('./lib/watchlist');
+const { createWatchlist, markWatchlistedTicket, requiresWatchlistReview } = require('./lib/watchlist');
 const { GAMES: ROBLOX_GAMES, fetchGameData: fetchRobloxGameData } = require('./lib/roblox-game');
 const https = require("https");
 const { DEFAULT_INFRACTION_RULES, sanitizeInfractionRules, cloneInfractionRules, cloneInfractionRule, parseDurationMs } = require('./infractions');
@@ -5222,7 +5222,7 @@ client.scanTicketThread = async (thread, {
 
         const shouldCloseDuplicate = duplicateReport.shouldAutoCloseDuplicate({
             isAutomaticTicket, interaction, openerId: ticketOpenerId, sentEmbedCount: eligibleEmbedCount,
-            watchlisted: Boolean(duplicateCandidate && client.watchlist.get(duplicateCandidate.user.id))
+            watchlisted: requiresWatchlistReview(duplicateCandidate && client.watchlist.get(duplicateCandidate.user.id))
         });
         if (duplicateCandidate && shouldCloseDuplicate) {
             const opener = {
@@ -5233,7 +5233,7 @@ client.scanTicketThread = async (thread, {
                 }
             };
             const closeResult = await duplicateReport.notifyAndCloseDuplicate({
-                thread, opener, shouldKeepOpen: () => Boolean(client.watchlist.get(duplicateCandidate.user.id))
+                thread, opener, shouldKeepOpen: () => requiresWatchlistReview(client.watchlist.get(duplicateCandidate.user.id))
             });
             console.log(closeResult.cancelled
                 ? `Automatic closure cancelled for duplicate ticket ${thread.id}; Roblox user ${duplicateCandidate.user.id} is listed in ${duplicateCandidate.blacklistCard.listName}.`
@@ -5287,7 +5287,7 @@ client.reconcileOpenReportTickets = async ({ force = false } = {}) => {
                 const result = await duplicateReport.reconcileTicket({
                     thread, botId: client.user.id, reportsBotId: TICKET_REPORTS_BOT_ID,
                     blacklistCards, fetchUser: id => client.users.fetch(id),
-                    isWatchlisted: id => Boolean(client.watchlist.get(id))
+                    isWatchlisted: id => requiresWatchlistReview(client.watchlist.get(id))
                 });
                 summary.scannedTicketCount++;
                 if (result.duplicateClosed || result.closeCancelled) summary.duplicateNoticeCount++;
