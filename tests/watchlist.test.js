@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { MessageFlags } = require('discord.js');
-const { createWatchlist } = require('../lib/watchlist');
+const { createWatchlist, markWatchlistedTicket } = require('../lib/watchlist');
 const info = require('../commands/info');
 const watchlistCommand = require('../commands/watchlist');
 
@@ -22,6 +22,31 @@ test('watchlist persists users, preserves original timestamps and removes them',
     assert.deepEqual(restored.get('123'), added);
     assert.equal(restored.remove('123'), true);
     assert.equal(createWatchlist(file).get('123'), null);
+});
+
+test('automatic watchlist detection appends a single marker without replacing the ticket name', async () => {
+    const changes = [];
+    const thread = {
+        name: 'exploiter-report-123',
+        setName: async name => { changes.push(name); thread.name = name; }
+    };
+    await markWatchlistedTicket(thread, null, true);
+    await markWatchlistedTicket(thread, {}, false);
+    assert.deepEqual(changes, []);
+    await markWatchlistedTicket(thread, {}, true);
+    await markWatchlistedTicket(thread, {}, true);
+    assert.deepEqual(changes, ['exploiter-report-123 🚨']);
+});
+
+test('ticket marker surfaces rename failures and does not truncate long names', async () => {
+    const thread = {
+        name: 'x'.repeat(98),
+        setName: async () => { throw new Error('Missing Manage Threads permission'); }
+    };
+    await assert.rejects(markWatchlistedTicket(thread, {}, true), /ticket name limit/);
+    assert.equal(thread.name, 'x'.repeat(98));
+    thread.name = 'report';
+    await assert.rejects(markWatchlistedTicket(thread, {}, true), /Missing Manage Threads/);
 });
 
 test('admin info toggle updates the private embed and denies non-admins', async t => {

@@ -36,7 +36,7 @@ const { GameStatistics } = require('./lib/game-statistics');
 const duplicateReport = require('./lib/duplicate-report');
 const { warnAboutOldVideos } = require('./lib/video-age');
 const { handleForumPost, handleForumRevoke, REVOKE_PREFIX } = require('./lib/forum-automod');
-const { createWatchlist } = require('./lib/watchlist');
+const { createWatchlist, markWatchlistedTicket } = require('./lib/watchlist');
 const { GAMES: ROBLOX_GAMES, fetchGameData: fetchRobloxGameData } = require('./lib/roblox-game');
 const https = require("https");
 const { DEFAULT_INFRACTION_RULES, sanitizeInfractionRules, cloneInfractionRules, cloneInfractionRule, parseDurationMs } = require('./infractions');
@@ -5171,6 +5171,11 @@ client.scanTicketThread = async (thread, {
                 const { avatarUrl, gameActivity, trelloCards } = infoData;
                 if (!isAllowedTicketRobloxUser(user, gameActivity)) continue;
                 const watchlistEntry = client.watchlist.get(user.id);
+                try {
+                    await markWatchlistedTicket(thread, watchlistEntry, !interaction);
+                } catch (error) {
+                    console.error(`Failed to append watchlist marker to ticket ${thread.id}:`, error);
+                }
                 const payload = {
                     embeds: [buildInfoEmbed(user, avatarUrl, gameActivity, trelloCards, {
                         showTrelloCards: Boolean(interaction),
