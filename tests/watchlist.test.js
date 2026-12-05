@@ -24,7 +24,7 @@ test('watchlist persists users, preserves original timestamps and removes them',
     assert.equal(createWatchlist(file).get('123'), null);
 });
 
-test('automatic watchlist detection appends a single marker without replacing the ticket name', async () => {
+test('only custom and legacy watchlist detection appends a single ticket marker', async () => {
     const changes = [];
     const thread = {
         name: 'exploiter-report-123',
@@ -32,10 +32,15 @@ test('automatic watchlist detection appends a single marker without replacing th
     };
     await markWatchlistedTicket(thread, null, true);
     await markWatchlistedTicket(thread, {}, false);
+    await markWatchlistedTicket(thread, { kind: 'normal' }, true);
     assert.deepEqual(changes, []);
-    await markWatchlistedTicket(thread, {}, true);
+    assert.equal(thread.name, 'exploiter-report-123');
+    await markWatchlistedTicket(thread, { kind: 'custom' }, true);
     await markWatchlistedTicket(thread, {}, true);
     assert.deepEqual(changes, ['exploiter-report-123 🚨']);
+    thread.name = 'legacy-report';
+    await markWatchlistedTicket(thread, {}, true);
+    assert.equal(thread.name, 'legacy-report 🚨');
 });
 
 test('ticket marker surfaces rename failures and does not truncate long names', async () => {
