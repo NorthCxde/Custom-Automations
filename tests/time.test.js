@@ -94,6 +94,7 @@ test('timezone autocomplete offers matching zones and persistence errors are not
             respond: async result => { choices = result; }
         }
     });
+
     assert.ok(choices.some(choice => choice.value === zone));
     const interaction = {
         user: { id: '123' }, options: { getString: () => zone },
@@ -102,4 +103,22 @@ test('timezone autocomplete offers matching zones and persistence errors are not
     await assert.rejects(timezoneCommand.executeInteraction({
         client: { timezones: { set: () => { throw new Error('Disk unavailable'); } } }, interaction
     }), /Disk unavailable/);
+});
+
+test('time and timezone work in bot DMs with the same saved preference', async () => {
+    let saved;
+    const client = { timezones: { get: () => saved, set: (_id, zone) => { saved = zone; } } };
+    const replies = [];
+    let input = zone;
+    const interaction = {
+        guildId: null, user: { id: '123' }, options: { getString: () => input },
+        reply: async payload => replies.push(payload)
+    };
+    assert.equal(timeCommand.data.toJSON().dm_permission, true);
+    assert.equal(timezoneCommand.data.toJSON().dm_permission, true);
+    await timezoneCommand.executeInteraction({ client, interaction });
+    input = '12/10/2026 9:00 PM';
+    await timeCommand.executeInteraction({ client, interaction });
+    assert.match(replies[1].content, /<t:1796954400:F>/);
+    assert.ok(replies.every(reply => reply.flags === MessageFlags.Ephemeral));
 });

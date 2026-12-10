@@ -72,7 +72,7 @@ const configuredGlobalSlashCommands = Array.isArray(config.globalSlashCommands)
     ? config.globalSlashCommands.map(name => String(name || '').trim().toLowerCase())
         .map(name => name === 'displayname' ? 'search' : name).filter(Boolean)
     : [];
-const GLOBAL_SLASH_COMMAND_NAMES = new Set(configuredGlobalSlashCommands);
+const GLOBAL_SLASH_COMMAND_NAMES = new Set([...configuredGlobalSlashCommands, 'time', 'timezone']);
 
 const trelloApiKey = String(config.trelloApiKey || process.env.TRELLO_API_KEY || '').trim();
 const trelloToken = String(config.trelloToken || process.env.TRELLO_TOKEN || '').trim();

@@ -7,6 +7,7 @@ module.exports = {
     name: 'timezone',
     data: new SlashCommandBuilder().setName('timezone')
         .setDescription('Set your timezone for /time.')
+        .setDMPermission(true)
         .addStringOption(option => option.setName('timezone').setDescription('IANA timezone, e.g. America/New_York').setRequired(true).setAutocomplete(true).setMaxLength(100)),
     async handleAutocomplete({ interaction }) {
         const query = interaction.options.getFocused().trim().toLowerCase();

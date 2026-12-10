@@ -5,6 +5,7 @@ module.exports = {
     name: 'time',
     data: new SlashCommandBuilder().setName('time')
         .setDescription('Generate Discord timestamps from a time, date, or duration.')
+        .setDMPermission(true)
         .addStringOption(option => option.setName('time').setDescription('e.g. 9h, 9:00 PM, or 12/10/2026 9:00 PM').setRequired(true).setMaxLength(100)),
     async executeInteraction({ client, interaction }) {
         let timestamp;
