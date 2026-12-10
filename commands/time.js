@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const { TimeInputError, resolveTime, formatTimestamps } = require('../lib/time');
 
 module.exports = {
@@ -15,6 +15,8 @@ module.exports = {
             if (!(error instanceof TimeInputError)) throw error;
             return interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral });
         }
-        return interaction.reply({ content: formatTimestamps(timestamp), flags: MessageFlags.Ephemeral });
+        const embed = new EmbedBuilder().setColor(0x36393f).setTitle('Discord Timestamps')
+            .setDescription(formatTimestamps(timestamp));
+        return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }
 };

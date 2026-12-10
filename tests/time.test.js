@@ -39,11 +39,11 @@ test('daylight saving offsets are respected and ambiguous or nonexistent times a
     assert.throws(() => resolveTime('11/01/2026 1:30 AM', zone, now), /occurs twice/);
 });
 
-test('timestamp output has a separate copyable code block and preview for each Discord style', () => {
+test('timestamp output includes inline syntax and preview for each Discord style', () => {
     const output = formatTimestamps(1796871000);
-    assert.equal(output.split('\n\n').length, 7);
+    assert.equal(output.split('\n').length, 7);
     for (const style of ['t', 'T', 'd', 'D', 'f', 'F', 'R']) {
-        assert.ok(output.includes(`<t:1796871000:${style}>\n\`\`\`\n<t:1796871000:${style}>\n\`\`\``));
+        assert.ok(output.includes(`\`<t:1796871000:${style}>\` — <t:1796871000:${style}>`));
     }
     assert.ok(output.length <= 2000);
 });
@@ -83,7 +83,9 @@ test('commands use private replies, saved settings and useful invalid-timezone e
     assert.equal(data['123'], zone);
     input = '9:00 PM';
     await timeCommand.executeInteraction({ client, interaction });
-    assert.match(replies.at(-1).content, /<t:\d+:R>/);
+    assert.equal(replies.at(-1).embeds[0].toJSON().title, 'Discord Timestamps');
+    assert.equal(replies.at(-1).embeds[0].toJSON().color, 0x36393f);
+    assert.match(replies.at(-1).embeds[0].toJSON().description, /<t:\d+:R>/);
     assert.ok(replies.every(reply => reply.flags === MessageFlags.Ephemeral));
 });
 
@@ -120,6 +122,6 @@ test('time and timezone work in bot DMs with the same saved preference', async (
     await timezoneCommand.executeInteraction({ client, interaction });
     input = '12/10/2026 9:00 PM';
     await timeCommand.executeInteraction({ client, interaction });
-    assert.match(replies[1].content, /<t:1796954400:F>/);
+    assert.match(replies[1].embeds[0].toJSON().description, /<t:1796954400:F>/);
     assert.ok(replies.every(reply => reply.flags === MessageFlags.Ephemeral));
 });
