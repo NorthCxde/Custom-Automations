@@ -21,6 +21,12 @@ The bot will read `DISCORD_TOKEN` first and fall back to `config.json` only if t
 
 Use `/setcontentchannel` to select the text channel for creator links. HTTP(S) links containing `youtube` or `tiktok` anywhere in the URL (case-insensitive), as well as `youtu.be` links, trigger a fire reaction and the existing creator-role ping. This includes mobile and shortened link variations; plain-text platform names do not trigger it.
 
+## Discord timestamps
+
+Use `/timezone timezone:America/New_York` (or another IANA timezone or `UTC`) to save your personal timezone. `/time time:` accepts durations such as `9h`, `in 2 hours`, or `2h 30m`; clock times such as `9:00 PM` or `21:00`; dates in `MM/DD/YYYY`; and date/time combinations in either order. Durations are relative to now and do not require a timezone. Clock times and dates require a saved timezone; time-only inputs use the next occurrence, while date-only inputs use midnight. Times skipped or repeated during daylight-saving changes are rejected rather than guessed. Results are private and show copyable syntax and previews for all seven Discord timestamp styles.
+
+Both commands are available to everyone by default, including when `/publicperms` roles are configured; `/manage` can change their access level. Timezone preferences are shared across servers and saved in `data/timezones.json`; retain it across deployments. Restart or run `/synccommands` to register the commands.
+
 ## Roblox watchlist
 
 Moderators permitted by the server's configured `/perms` can use the private **Add To Watchlist** / **Remove From Watchlist** toggle on `/info`. Normal additions include the note `User Was Reported Previously` and the current thread link when used in a thread. `/info` access requirements are unchanged. Bot admins see both the normal toggle and **Add To Custom Watchlist** / **Remove From Custom Watchlist**. Custom entries override normal entries, preserving their date and note, and cannot be removed by moderators; existing entries are treated as custom entries. The normal toggle is disabled for custom entries; admins must use the custom toggle to remove them. Membership remains one shared list.

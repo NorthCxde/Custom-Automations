@@ -120,7 +120,7 @@ const ADMIN_ONLY_COMMAND_NAMES = new Set([
     'summary',
     'watchlist'
 ]);
-const DEFAULT_PUBLIC_COMMAND_NAMES = new Set(['profile', 'avatar', 'remind', 'pumpkinmask']);
+const DEFAULT_PUBLIC_COMMAND_NAMES = new Set(['profile', 'avatar', 'remind', 'pumpkinmask', 'time', 'timezone']);
 const MANUAL_MODERATOR_COMMAND_NAMES = new Set(['info', 'search', 'recentbans', 'quota', 'register', 'viewinfractions']);
 
 function trelloRequestJson(url) {
@@ -286,6 +286,7 @@ client.commands = new Map();
 const commandsPath = path.join(__dirname, "commands");
 const dataPath = path.join(__dirname, "data");
 client.watchlist = createWatchlist(path.join(dataPath, 'watchlist.json'));
+client.timezones = require('./lib/time').createTimezoneStore(path.join(dataPath, 'timezones.json'));
 const permsFile = path.join(dataPath, "perms.json");
 const logsFile = path.join(dataPath, "logs.json");
 const modLogsFile = path.join(dataPath, "modlogs.json");
@@ -5682,7 +5683,7 @@ client.on('interactionCreate', async (interaction) => {
             }
         } else if (!isDmCommand) {
             if (commandLevel === 'public') {
-                if (!client.isPublicMemberAllowed(interaction.member)) {
+                if (!['time', 'timezone'].includes(interaction.commandName) && !client.isPublicMemberAllowed(interaction.member)) {
                     return;
                 }
             } else if (command.name !== 'fetch' && !client.isMemberAllowed(interaction.member)) {
