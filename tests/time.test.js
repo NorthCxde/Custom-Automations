@@ -39,12 +39,13 @@ test('daylight saving offsets are respected and ambiguous or nonexistent times a
     assert.throws(() => resolveTime('11/01/2026 1:30 AM', zone, now), /occurs twice/);
 });
 
-test('timestamp output includes copyable syntax and previews for all Discord styles', () => {
+test('timestamp output has a separate copyable code block and preview for each Discord style', () => {
     const output = formatTimestamps(1796871000);
-    assert.equal(output.split('\n').length, 7);
+    assert.equal(output.split('\n\n').length, 7);
     for (const style of ['t', 'T', 'd', 'D', 'f', 'F', 'R']) {
-        assert.ok(output.includes(`\`<t:1796871000:${style}>\` — <t:1796871000:${style}>`));
+        assert.ok(output.includes(`<t:1796871000:${style}>\n\`\`\`\n<t:1796871000:${style}>\n\`\`\``));
     }
+    assert.ok(output.length <= 2000);
 });
 
 test('timezone settings persist per user, reject invalid inputs, and fail on corrupted storage', t => {
