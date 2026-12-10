@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, InteractionContextType, ApplicationIntegrationType } = require('discord.js');
 const { isValidTimezone } = require('../lib/time');
 
 const zones = ['UTC', ...Intl.supportedValuesOf('timeZone')];
@@ -7,7 +7,8 @@ module.exports = {
     name: 'timezone',
     data: new SlashCommandBuilder().setName('timezone')
         .setDescription('Set your timezone for /time.')
-        .setDMPermission(true)
+        .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel)
+        .setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
         .addStringOption(option => option.setName('timezone').setDescription('IANA timezone, e.g. America/New_York').setRequired(true).setAutocomplete(true).setMaxLength(100)),
     async handleAutocomplete({ interaction }) {
         const query = interaction.options.getFocused().trim().toLowerCase();

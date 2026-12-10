@@ -1,7 +1,7 @@
 const {
     SlashCommandBuilder, ContainerBuilder, SectionBuilder, TextDisplayBuilder,
     ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, ActionRowBuilder,
-    TextInputBuilder, TextInputStyle
+    TextInputBuilder, TextInputStyle, InteractionContextType, ApplicationIntegrationType
 } = require('discord.js');
 const { TimeInputError, resolveTime, formatTimestamps } = require('../lib/time');
 
@@ -19,7 +19,8 @@ module.exports = {
     name: 'time',
     data: new SlashCommandBuilder().setName('time')
         .setDescription('Generate Discord timestamps from a time, date, or duration.')
-        .setDMPermission(true)
+        .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel)
+        .setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
         .addStringOption(option => option.setName('time').setDescription('e.g. 9h, 9:00 PM, or 12/10/2026 9:00 PM').setRequired(true).setMaxLength(100)),
     async executeInteraction({ client, interaction }) {
         let timestamp;

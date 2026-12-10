@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { MessageFlags } = require('discord.js');
+const { MessageFlags, InteractionContextType, ApplicationIntegrationType } = require('discord.js');
 const { createTimezoneStore, resolveTime, formatTimestamps } = require('../lib/time');
 const timeCommand = require('../commands/time');
 const timezoneCommand = require('../commands/timezone');
@@ -119,8 +119,15 @@ test('time and timezone work in bot DMs with the same saved preference', async (
         guildId: null, user: { id: '123' }, options: { getString: () => input },
         reply: async payload => replies.push(payload)
     };
-    assert.equal(timeCommand.data.toJSON().dm_permission, true);
-    assert.equal(timezoneCommand.data.toJSON().dm_permission, true);
+    for (const command of [timeCommand, timezoneCommand]) {
+        const definition = command.data.toJSON();
+        assert.deepEqual(definition.contexts, [
+            InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel
+        ]);
+        assert.deepEqual(definition.integration_types, [
+            ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall
+        ]);
+    }
     await timezoneCommand.executeInteraction({ client, interaction });
     input = '12/10/2026 9:00 PM';
     await timeCommand.executeInteraction({ client, interaction });
