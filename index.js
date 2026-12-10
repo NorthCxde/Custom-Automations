@@ -5720,6 +5720,9 @@ client.on('interactionCreate', async (interaction) => {
     if (await blacklistActions.handleWeekInteraction(client, interaction)) return;
 
     if (interaction.isModalSubmit()) {
+        if (interaction.customId.startsWith('time_new_modal:')) {
+            return await client.slashCommands.get('time').handleModalSubmit({ client, interaction });
+        }
         if (interaction.customId.startsWith('watchlist_note_modal:')) {
             return await client.slashCommands.get('watchlist').handleModalSubmit({ client, interaction });
         }
@@ -5975,6 +5978,9 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isButton()) {
+        if (interaction.customId.startsWith('time_new:')) {
+            return await client.slashCommands.get('time').handleButton({ interaction });
+        }
         if (interaction.customId.startsWith('info_watchlist:')) {
             return await client.slashCommands.get('info').handleWatchlistButton({ client, interaction });
         }

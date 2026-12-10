@@ -83,10 +83,12 @@ test('commands use private replies, saved settings and useful invalid-timezone e
     assert.equal(data['123'], zone);
     input = '9:00 PM';
     await timeCommand.executeInteraction({ client, interaction });
-    assert.equal(replies.at(-1).embeds[0].toJSON().title, 'Discord Timestamps');
-    assert.equal(replies.at(-1).embeds[0].toJSON().color, 0x36393f);
-    assert.match(replies.at(-1).embeds[0].toJSON().description, /<t:\d+:R>/);
-    assert.ok(replies.every(reply => reply.flags === MessageFlags.Ephemeral));
+    const container = replies.at(-1).components[0].toJSON();
+    assert.match(container.components[0].components[0].content, /Discord Timestamps/);
+    assert.equal(container.components[0].accessory.label, 'New Time');
+    assert.match(container.components[1].content, /<t:\d+:R>/);
+    assert.ok(replies.every(reply => (reply.flags & MessageFlags.Ephemeral) !== 0));
+    assert.ok((replies.at(-1).flags & MessageFlags.IsComponentsV2) !== 0);
 });
 
 test('timezone autocomplete offers matching zones and persistence errors are not hidden', async () => {
@@ -122,6 +124,44 @@ test('time and timezone work in bot DMs with the same saved preference', async (
     await timezoneCommand.executeInteraction({ client, interaction });
     input = '12/10/2026 9:00 PM';
     await timeCommand.executeInteraction({ client, interaction });
-    assert.match(replies[1].embeds[0].toJSON().description, /<t:1796954400:F>/);
-    assert.ok(replies.every(reply => reply.flags === MessageFlags.Ephemeral));
+    assert.match(replies[1].components[0].toJSON().components[1].content, /<t:1796954400:F>/);
+    assert.ok(replies.every(reply => (reply.flags & MessageFlags.Ephemeral) !== 0));
+});
+
+test('New Time modal updates the existing result and leaves it intact for invalid or unauthorized input', async () => {
+    const client = { timezones: { get: () => zone } };
+    const replies = [];
+    const updates = [];
+    let modal;
+    const button = {
+        user: { id: '123' }, customId: 'time_new:123',
+        showModal: async value => { modal = value.toJSON(); },
+        reply: async value => replies.push(value)
+    };
+    await timeCommand.handleButton({ interaction: button });
+    assert.equal(modal.title, 'New Time');
+    assert.equal(modal.custom_id, 'time_new_modal:123');
+    assert.equal(modal.components[0].components[0].max_length, 100);
+    let input = '12/10/2026 9:00 PM';
+    const submit = {
+        user: { id: '123' }, customId: modal.custom_id,
+        fields: { getTextInputValue: () => input },
+        update: async payload => updates.push(payload),
+        reply: async payload => replies.push(payload)
+    };
+    await timeCommand.handleModalSubmit({ client, interaction: submit });
+    const container = updates[0].components[0].toJSON();
+    assert.match(container.components[1].content, /<t:1796954400:F>/);
+    assert.equal(container.components[0].accessory.custom_id, 'time_new:123');
+    input = 'not a time';
+    await timeCommand.handleModalSubmit({ client, interaction: submit });
+    assert.equal(updates.length, 1);
+    assert.match(replies.at(-1).content, /Use a duration/);
+    submit.user.id = '456';
+    await timeCommand.handleModalSubmit({ client, interaction: submit });
+    assert.equal(updates.length, 1);
+    assert.match(replies.at(-1).content, /Only the person/);
+    button.user.id = '456';
+    await timeCommand.handleButton({ interaction: button });
+    assert.match(replies.at(-1).content, /Only the person/);
 });
