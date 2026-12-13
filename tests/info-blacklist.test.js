@@ -3,8 +3,12 @@ const assert = require('node:assert/strict');
 const { ButtonStyle, TextInputStyle } = require('discord.js');
 const {
     buildBlacklistMenu, handleWeekInteraction, getBlacklistRequest,
-    createBlacklistCard, addBlacklistComment, setBlacklistDueDate, verifyBlacklistDueDate
+    createBlacklistCard, addBlacklistComment, setBlacklistDueDate, verifyBlacklistDueDate, applyFarmers, findSelectedCard
 } = require('../lib/info-blacklist');
+const { createWatchlist } = require('../lib/watchlist');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const client = { isManuallyAddedModerator: id => id === 'moderator' };
 let sequence = 0;
@@ -23,11 +27,11 @@ function interaction(customId, modal = false) {
     };
 }
 
-test('menu preserves two red two-week options and adds a green 1 Week option', () => {
+test('menu includes a green Farmers button alongside existing options', () => {
     const buttons = buildBlacklistMenu('531359446').toJSON().components;
     assert.deepEqual(buttons.map(button => [button.label, button.style]), [
         ['Custom Minigames', ButtonStyle.Danger], ['Timebomb Duels', ButtonStyle.Danger],
-        ['1 Week', ButtonStyle.Success]
+        ['1 Week', ButtonStyle.Success], ['Farmers', ButtonStyle.Success]
     ]);
     for (const [index, button] of buttons.slice(0, 2).entries()) {
         const request = getBlacklistRequest(interaction(button.custom_id));
@@ -35,6 +39,35 @@ test('menu preserves two red two-week options and adds a green 1 Week option', (
         assert.equal(request.days, 14);
         assert.equal(request.comment, null);
     }
+});
+
+test('Farmers offers a game choice and binds its single-use request to the moderator and server', async t => {
+    const start = interaction('info_blacklist_farmers:531359446');
+    await handleWeekInteraction(client, start);
+    assert.match(start.response.content, /180 days/);
+    const buttons = start.response.components[0].toJSON().components;
+    assert.deepEqual(buttons.map(button => button.label), ['Custom Minigames', 'Timebomb Duels']);
+    assert.ok(buttons.every(button => button.custom_id.length <= 100));
+    const wrongOwner = interaction(buttons[0].custom_id);
+    wrongOwner.user.id = 'other';
+    assert.throws(() => getBlacklistRequest(wrongOwner), /another moderator/);
+    const wrongServer = interaction(buttons[0].custom_id);
+    wrongServer.guildId = 'other';
+    assert.throws(() => getBlacklistRequest(wrongServer), /another moderator or server/);
+    assert.deepEqual(getBlacklistRequest(interaction(buttons[1].custom_id)), {
+        userId: '531359446', listName: 'TB Duels Blacklist', days: 180,
+        comment: 'API Ban Awaiting (Banned For Win Farming)', farmers: true
+    });
+    assert.throws(() => getBlacklistRequest(interaction(buttons[0].custom_id)), /already used/);
+    const denied = interaction('info_blacklist_farmers:531359446');
+    denied.user.id = 'outsider';
+    await handleWeekInteraction(client, denied);
+    assert.match(denied.response.content, /manually added/);
+    const expired = interaction('info_blacklist_farmers:531359446');
+    await handleWeekInteraction(client, expired);
+    const expiredId = expired.response.components[0].toJSON().components[0].custom_id;
+    t.mock.method(Date, 'now', () => new Date('2099-01-01').getTime());
+    assert.throws(() => getBlacklistRequest(interaction(expiredId)), /expired/);
 });
 
 test('1 Week opens required paragraph modal before offering both lists and retaining context', async () => {
@@ -107,7 +140,7 @@ test('Trello requests set exact seven/fourteen-day due dates and post context as
         return { ok: true, json: async () => ({ id: 'card', shortUrl: 'https://trello.com/c/card' }) };
     });
     const credentials = { key: 'test-key', token: 'test-token' };
-    for (const days of [7, 14]) {
+    for (const days of [7, 14, 180]) {
         const { card, dueDate } = await createBlacklistCard(credentials, 'selected-list', '531359446', days);
         assert.equal(new Date(dueDate).getTime() - now, days * 86400000);
         assert.equal(card.id, 'card');
@@ -125,6 +158,75 @@ test('Trello requests set exact seven/fourteen-day due dates and post context as
     assert.equal(call.options.method, 'POST');
     assert.equal(call.options.body.get('text'), comment);
     assert.equal(call.options.body.get('token'), 'test-token');
+});
+
+test('Farmers creates or updates the selected card, verifies 180 days and preserves watchlist context', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farmers-test-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const watchlist = createWatchlist(path.join(dir, 'watchlist.json'));
+    const old = watchlist.add('123', 'Example', { kind: 'normal' });
+    watchlist.setNote('123', 'Prior context');
+    const now = Date.parse('2026-12-12T12:00:00Z');
+    t.mock.method(Date, 'now', () => now);
+    t.mock.method(require('node:timers/promises'), 'setTimeout', async () => {});
+    const calls = [];
+    const due = new Date(now + 180 * 86400000).toISOString();
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        calls.push({ url: new URL(url), options });
+        return { ok: true, json: async () => ({ id: 'card', shortUrl: 'https://trello.com/c/card', due }) };
+    });
+    const args = { credentials: { key: 'key', token: 'token' }, listId: 'chosen', userId: '123', username: 'Example', watchlist };
+    const created = await applyFarmers(args);
+    assert.equal(created.created, true);
+    assert.equal(created.dueDate, due);
+    assert.deepEqual(created.failures, []);
+    assert.equal(calls[0].url.searchParams.get('idList'), 'chosen');
+    assert.equal(calls.filter(call => call.options?.method === 'POST' && call.url.pathname.endsWith('/comments'))[0].options.body.get('text'),
+        'API Ban Awaiting (Banned For Win Farming)');
+    assert.equal(calls.filter(call => !call.options).length, 2);
+    assert.equal(watchlist.get('123').kind, 'custom');
+    assert.equal(watchlist.get('123').note, 'Prior context\nWin Farmer');
+    assert.equal(watchlist.get('123').addedAt, old.addedAt);
+    calls.length = 0;
+    const updated = await applyFarmers({ ...args, existingCard: { id: 'existing', url: 'https://trello.com/c/existing' } });
+    assert.equal(updated.created, false);
+    assert.deepEqual(updated.failures, []);
+    assert.equal(calls.some(call => call.url.pathname === '/1/cards' && call.options?.method === 'POST'), false);
+    assert.equal(calls[0].url.pathname, '/1/cards/existing');
+    assert.equal(watchlist.get('123').note, 'Prior context\nWin Farmer');
+});
+
+test('Farmers selects only the chosen game even when another game has an existing card', () => {
+    const other = { id: 'other', listName: 'TB Duels Blacklist' };
+    const selected = { id: 'selected', listName: 'Blacklist' };
+    assert.equal(findSelectedCard([other], 'Blacklist'), undefined);
+    assert.equal(findSelectedCard([other, selected], 'Blacklist'), selected);
+    assert.equal(findSelectedCard([selected, other], 'TB Duels Blacklist'), other);
+});
+
+test('Farmers reports independent failures and does not erase long watchlist notes', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farmers-test-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const watchlist = createWatchlist(path.join(dir, 'watchlist.json'));
+    watchlist.add('123', 'Example', { kind: 'normal' });
+    watchlist.setNote('123', 'x'.repeat(800));
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(require('node:timers/promises'), 'setTimeout', async () => {});
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (options?.method === 'POST' || options?.method === 'PUT') return { ok: false, status: 403 };
+        return { ok: false, status: 503 };
+    });
+    const result = await applyFarmers({
+        credentials: { key: 'key', token: 'token' }, listId: 'chosen', userId: '123', username: 'Example',
+        existingCard: { id: 'existing' }, watchlist
+    });
+    assert.equal(result.failures.length, 4);
+    assert.match(result.failures.join('\n'), /due date could not be set/);
+    assert.match(result.failures.join('\n'), /comment was not added/);
+    assert.match(result.failures.join('\n'), /watchlist was not updated/);
+    assert.match(result.failures.join('\n'), /could not be confirmed/);
+    assert.equal(watchlist.get('123').kind, 'normal');
+    assert.equal(watchlist.get('123').note, 'x'.repeat(800));
 });
 
 test('Trello card/comment failures reject explicitly and never appear successful', async t => {

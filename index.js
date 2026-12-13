@@ -6119,7 +6119,8 @@ client.on('interactionCreate', async (interaction) => {
         }
 
         if (interaction.customId.startsWith('info_blacklist_add:') ||
-            interaction.customId.startsWith('info_blacklist_week_add:')) {
+            interaction.customId.startsWith('info_blacklist_week_add:') ||
+            interaction.customId.startsWith('info_blacklist_farmers_add:')) {
             if (!client.isManuallyAddedModerator(interaction.user.id)) {
                 return interaction.reply({ content: 'You must be manually added as a moderator before using this action.', ephemeral: true });
             }
@@ -6161,7 +6162,48 @@ client.on('interactionCreate', async (interaction) => {
                 const infoCommand = client.slashCommands.get('info') || require('./commands/info');
                 const infoData = await infoCommand.fetchInfoData(userId, interaction.user.id);
                 const existingCards = infoData.trelloCards || [];
-                const existingCard = existingCards.find(card => card.listName.toLowerCase() === listName.toLowerCase());
+                const existingCard = blacklistActions.findSelectedCard(existingCards, listName);
+                if (request.farmers) {
+                    await interaction.editReply({
+                        content: 'Applying Farmers blacklist and checking due date... <a:Loading:1564411829290008737>',
+                        components: []
+                    });
+                    const result = await blacklistActions.applyFarmers({
+                        credentials, listId: targetList.id, userId, username: infoData.user.name,
+                        existingCard, watchlist: client.watchlist
+                    });
+                    cardCreated = result.created;
+                    cardUrl = String(result.card?.shortUrl || result.card?.url || '').trim();
+                    if (result.created && typeof client.addModLog === 'function' && interaction.guild) {
+                        client.addModLog(interaction.guild.id, {
+                            action: 'Ban', source: 'trello_blacklist', blacklistType: listName,
+                            userId: String(userId), userTag: String(infoData.user.name || userId),
+                            moderatorId: client.whitelistedModeratorIds.has(interaction.user.id) ? client.statsOwnerId : interaction.user.id,
+                            moderatorTag: interaction.user.tag, timestamp: new Date().toISOString()
+                        });
+                    }
+                    if (result.failures.length) {
+                        return interaction.editReply({
+                            content: `Farmers card ${result.created ? 'created' : 'updated'} in **${listName}**${cardUrl ? `: ${cardUrl}` : '.'}\n${result.failures.join('\n')}`,
+                            components: []
+                        });
+                    }
+                    const cards = [
+                        ...existingCards.filter(card => card !== existingCard),
+                        { listName, url: cardUrl, due: result.dueDate }
+                    ];
+                    const embed = infoCommand.buildInfoEmbed(infoData.user, infoData.avatarUrl, infoData.gameActivity, cards, {
+                        watchlistEntry: client.watchlist.get(userId)
+                    });
+                    return interaction.editReply({
+                        content: `Farmers blacklist ${result.created ? 'created' : 'updated'} for **${listName}**. The API ban is awaiting action.`,
+                        embeds: [embed],
+                        components: infoCommand.buildInfoComponents(userId, {
+                            watchlistEntry: client.watchlist.get(userId), username: infoData.user.name,
+                            ...infoCommand.getWatchlistPermissions(client, interaction)
+                        })
+                    });
+                }
                 if (existingCard) {
                     const dueTimestamp = existingCard.due
                         ? Math.floor(new Date(existingCard.due).getTime() / 1000)
@@ -6243,6 +6285,14 @@ client.on('interactionCreate', async (interaction) => {
                 });
             } catch (err) {
                 console.error('Failed to create Trello blacklist card:', err);
+                if (request.farmers) {
+                    return interaction.editReply({
+                        content: cardCreated
+                            ? `The Farmers card was created${cardUrl ? `: ${cardUrl}` : ''}, but the result could not be displayed. Check the card and watchlist before retrying.`
+                            : 'Farmers could not be completed. Check the selected Trello card and watchlist before retrying.',
+                        components: []
+                    });
+                }
                 if (cardCreated) {
                     if (days === 7 && !dueDateUpdated && (!dueDateSet || commentAdded)) {
                         return interaction.editReply({
