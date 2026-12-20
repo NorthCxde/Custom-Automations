@@ -126,6 +126,8 @@ const MODAL_SECURITY_JOIN_FILTER_KEYWORDS_INPUT_ID = 'join_filter_keywords';
 const MANAGE_AUTORESPONDER_OPEN_ID = 'manage_autoresponder_open';
 
 const MANAGE_AUTOMOD_RULE_SELECT_ID = 'manage_automod_rule_select';
+const MANAGE_AUTOMOD_PAGE_PREFIX = 'manage_automod_page:';
+const AUTOMOD_PAGE_SIZE = 10;
 const MANAGE_AUTOMOD_CREATE_ID = 'manage_automod_create';
 const MANAGE_FORUM_AUTOMOD_CREATE_ID = 'manage_forum_automod_create';
 const MANAGE_AUTOMOD_EDIT_PREFIX = 'manage_automod_edit:';
@@ -2266,9 +2268,15 @@ function formatAutomodRuleSummary(rule, idx) {
     return `${idx + 1}. ${rule.name || typeLabel}\n${typeLabel} | ${actionLabel} | ${rule.enabled === false ? 'Disabled' : 'Enabled'}`;
 }
 
-function buildAutomodListPayload(client, guildId, selectedRuleId, notice) {
+function buildAutomodListPayload(client, guildId, selectedRuleId, notice, requestedPage) {
     const rules = client.getAutomodRules(guildId);
     const selected = rules.find(rule => rule.id === selectedRuleId) || null;
+    const pageCount = Math.max(1, Math.ceil(rules.length / AUTOMOD_PAGE_SIZE));
+    const selectedIndex = selected ? rules.findIndex(rule => rule.id === selected.id) : -1;
+    const page = Math.max(0, Math.min(pageCount - 1, Number.isSafeInteger(requestedPage)
+        ? requestedPage : selectedIndex >= 0 ? Math.floor(selectedIndex / AUTOMOD_PAGE_SIZE) : 0));
+    const start = page * AUTOMOD_PAGE_SIZE;
+    const pageRules = rules.slice(start, start + AUTOMOD_PAGE_SIZE);
 
     const embed = new EmbedBuilder()
         .setColor(0x000000)
@@ -2284,8 +2292,8 @@ function buildAutomodListPayload(client, guildId, selectedRuleId, notice) {
         });
     } else {
         embed.addFields({
-            name: 'Rules',
-            value: rules.slice(0, 10).map(formatAutomodRuleSummary).join('\n\n') || 'No rules found.',
+            name: `Rules (Page ${page + 1}/${pageCount})`,
+            value: pageRules.map((rule, index) => formatAutomodRuleSummary(rule, start + index).slice(0, 100)).join('\n\n'),
             inline: false
         });
 
@@ -2313,7 +2321,7 @@ function buildAutomodListPayload(client, guildId, selectedRuleId, notice) {
                     .setPlaceholder('Select an automod rule to edit')
                     .setMinValues(1)
                     .setMaxValues(1)
-                    .addOptions(rules.slice(0, 25).map((rule) => ({
+                    .addOptions(pageRules.map((rule) => ({
                         label: String(rule.name || (AUTOMOD_TYPE_LABELS[rule.type] || rule.type)).slice(0, 100),
                         value: rule.id,
                         description: `${AUTOMOD_TYPE_LABELS[rule.type] || rule.type} | ${rule.enabled === false ? 'Disabled' : 'Enabled'}`.slice(0, 100),
@@ -2345,6 +2353,15 @@ function buildAutomodListPayload(client, guildId, selectedRuleId, notice) {
                 .setDisabled(!selected)
         )
     );
+
+    if (pageCount > 1) {
+        components.push(new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`${MANAGE_AUTOMOD_PAGE_PREFIX}${page - 1}`)
+                .setLabel('Previous').setStyle(ButtonStyle.Secondary).setDisabled(page === 0),
+            new ButtonBuilder().setCustomId(`${MANAGE_AUTOMOD_PAGE_PREFIX}${page + 1}`)
+                .setLabel('Next').setStyle(ButtonStyle.Secondary).setDisabled(page === pageCount - 1)
+        ));
+    }
 
     return {
         content: notice || null,
@@ -2647,6 +2664,7 @@ function buildManagePayload(client, guildId, options = {}) {
         showUserInfractionResetConfirm = false,
         selectedModstatsUserId,
         selectedAutomodRuleId,
+        automodPage,
         selectedRevokedInviteId,
         selectedSecuritySection,
         selectedPermCommand,
@@ -2666,7 +2684,7 @@ function buildManagePayload(client, guildId, options = {}) {
 
     if (panel === MANAGE_PANEL_AUTOMOD) {
         if (automodDraft) return buildAutomodDraftPayload(automodDraft, notice);
-        return buildAutomodListPayload(client, guildId, selectedAutomodRuleId, notice);
+        return buildAutomodListPayload(client, guildId, selectedAutomodRuleId, notice, automodPage);
     }
 
     if (panel === MANAGE_PANEL_BLACKLISTED_EMOJIS) {
@@ -3008,6 +3026,7 @@ module.exports = {
             && interaction.customId !== MANAGE_USER_INFRACTIONS_RESET_CANCEL_ID
             && interaction.customId !== MANAGE_AUTOMOD_CREATE_ID
             && interaction.customId !== MANAGE_FORUM_AUTOMOD_CREATE_ID
+            && !interaction.customId.startsWith(MANAGE_AUTOMOD_PAGE_PREFIX)
             && !interaction.customId.startsWith(MANAGE_AUTOMOD_EDIT_PREFIX)
             && !interaction.customId.startsWith(MANAGE_AUTOMOD_DELETE_PREFIX)
             && interaction.customId !== MANAGE_AUTOMOD_DRAFT_MATCH_ID
@@ -3059,6 +3078,19 @@ module.exports = {
             if (!client.automodDrafts) client.automodDrafts = new Map();
             client.automodDrafts.set(automodDraftKey, draft);
         };
+
+        if (interaction.customId.startsWith(MANAGE_AUTOMOD_PAGE_PREFIX)) {
+            const rawPage = interaction.customId.slice(MANAGE_AUTOMOD_PAGE_PREFIX.length);
+            if (!/^\d+$/.test(rawPage) || !Number.isSafeInteger(Number(rawPage))) {
+                await interaction.reply({ content: 'Invalid automod page.', ephemeral: true });
+                return true;
+            }
+            await interaction.update(buildManagePayload(client, interaction.guild.id, {
+                panel: MANAGE_PANEL_AUTOMOD,
+                automodPage: Number(rawPage)
+            }));
+            return true;
+        }
 
         if (interaction.customId === MANAGE_USER_INFRACTIONS_AUTO_RESET_ID) {
             const currentSchedule = typeof client.getInfractionResetSchedule === 'function'

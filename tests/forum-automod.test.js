@@ -99,6 +99,111 @@ test('editing an existing enabled ban rule presents and saves the new action', a
     assert.deepEqual(saved[0].actions, ['delete']);
 });
 
+test('automod pages expose every rule without modifying the rule store', async () => {
+    for (const count of [0, 1, 10, 11, 25, 26, 31]) {
+        const rules = Array.from({ length: count }, (_, index) => ({
+            id: `rule-${index}`, name: `Rule ${index}`, type: 'keyword',
+            trigger: `word-${index}`, enabled: index % 2 === 0, actions: ['delete']
+        }));
+        const original = structuredClone(rules);
+        const client = {
+            getAutomodRules: () => rules,
+            upsertAutomodRule: () => { throw new Error('Navigation must not save rules'); },
+            deleteAutomodRule: () => { throw new Error('Navigation must not delete rules'); }
+        };
+        let payload;
+        const interaction = {
+            guild: { id: 'guild' }, user: { id: 'admin' },
+            customId: 'manage_panel_select', values: ['automod'],
+            update: async value => { payload = value; },
+            reply: async value => { throw new Error(value.content); }
+        };
+        await manage.handleStringSelect({ client, interaction });
+        const seen = [];
+        const pages = Math.max(1, Math.ceil(count / 10));
+        for (let page = 0; page < pages; page++) {
+            const rows = payload.components.map(row => row.toJSON());
+            payload.embeds.forEach(embed => embed.toJSON());
+            assert.ok(rows.length <= 5);
+            if (count) {
+                assert.equal(payload.embeds[0].toJSON().fields[0].name, `Rules (Page ${page + 1}/${pages})`);
+                seen.push(...rows[1].components[0].options.map(option => option.value));
+            }
+            if (pages > 1) {
+                const buttons = rows[3].components;
+                assert.equal(buttons[0].disabled, page === 0);
+                assert.equal(buttons[1].disabled, page === pages - 1);
+                if (page < pages - 1) {
+                    interaction.customId = buttons[1].custom_id;
+                    await manage.handleButton({ client, interaction });
+                }
+            }
+        }
+        if (pages > 1) {
+            interaction.customId = payload.components[3].toJSON().components[0].custom_id;
+            await manage.handleButton({ client, interaction });
+            assert.equal(payload.embeds[0].toJSON().fields[0].name, `Rules (Page ${pages - 1}/${pages})`);
+        }
+        assert.deepEqual(seen, rules.map(rule => rule.id));
+        assert.deepEqual(rules, original);
+    }
+});
+
+test('later-page selection edits the correct rule and stale pages clamp after removal', async () => {
+    const rules = Array.from({ length: 26 }, (_, index) => ({
+        id: `rule-${index}`, name: `Rule ${index}`, type: 'keyword',
+        trigger: `word-${index}`, enabled: true, actions: ['delete']
+    }));
+    let saves = 0;
+    let payload;
+    const client = {
+        getAutomodRules: () => rules,
+        upsertAutomodRule: (guildId, rule) => {
+            saves++;
+            rules[rules.findIndex(item => item.id === rule.id)] = rule;
+        }
+    };
+    const interaction = {
+        guild: { id: 'guild' }, user: { id: 'admin' },
+        customId: 'manage_automod_page:2',
+        update: async value => { payload = value; },
+        reply: async value => { throw new Error(value.content); }
+    };
+    await manage.handleButton({ client, interaction });
+    interaction.customId = 'manage_automod_rule_select';
+    interaction.values = ['rule-25'];
+    await manage.handleStringSelect({ client, interaction });
+    let rows = payload.components.map(row => row.toJSON());
+    assert.equal(payload.embeds[0].toJSON().fields[0].name, 'Rules (Page 3/3)');
+    assert.equal(rows[1].components[0].options.find(option => option.value === 'rule-25').default, true);
+    assert.equal(rows[2].components[2].custom_id, 'manage_automod_edit:rule-25');
+    assert.equal(rows[2].components[3].custom_id, 'manage_automod_delete:rule-25');
+    assert.equal(saves, 0);
+
+    interaction.customId = rows[2].components[2].custom_id;
+    await manage.handleButton({ client, interaction });
+    const draft = [...client.automodDrafts.values()][0];
+    assert.equal(draft.id, 'rule-25');
+    draft.trigger = 'changed';
+    interaction.customId = 'manage_automod_draft_save';
+    await manage.handleButton({ client, interaction });
+    assert.equal(saves, 1);
+    assert.equal(rules[25].trigger, 'changed');
+    assert.equal(rules[24].trigger, 'word-24');
+    assert.equal(payload.embeds[0].toJSON().fields[0].name, 'Rules (Page 3/3)');
+
+    rules.splice(10);
+    interaction.customId = 'manage_automod_page:2';
+    await manage.handleButton({ client, interaction });
+    rows = payload.components.map(row => row.toJSON());
+    assert.equal(payload.embeds[0].toJSON().fields[0].name, 'Rules (Page 1/1)');
+    assert.equal(rows[1].components[0].options.length, 10);
+    rules.splice(0);
+    await manage.handleButton({ client, interaction });
+    assert.equal(payload.embeds[0].toJSON().fields[0].name, 'No Rules Yet');
+    assert.equal(saves, 1);
+});
+
 test('only newly created matching forum posts lead to a role, deletion, log and DM', async () => {
     const { client, thread, calls } = setup();
     await handleForumPost(client, thread, false);
