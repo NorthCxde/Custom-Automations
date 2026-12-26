@@ -241,7 +241,7 @@ test('forum channel filters apply to the actual forum, including the new forum',
     }
 });
 
-test('forum log embeds identify which forum a post came from', async () => {
+test('forum logs identify the forum and ping only the alert role', async () => {
     const originalFetch = global.fetch;
     try {
         global.fetch = async () => ({ ok: true, json: async () => ({ data: [] }) });
@@ -256,6 +256,8 @@ test('forum log embeds identify which forum a post came from', async () => {
             }]]) };
             await handleForumPost(client, thread, true);
             assert.equal(messages[0].embeds[0].toJSON().fields.find(field => field.name === 'Forum').value, label);
+            assert.equal(messages[0].content, '<@&1586255921212956764>');
+            assert.deepEqual(messages[0].allowedMentions, { parse: [], roles: ['1586255921212956764'] });
         }
     } finally {
         global.fetch = originalFetch;
