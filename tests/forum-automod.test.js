@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { ChannelType, EmbedBuilder } = require('discord.js');
-const { FORUM_ID, RESTRICTION_ROLE_ID, REVOKE_PREFIX, findBlockedWord, handleForumPost, handleForumRevoke } = require('../lib/forum-automod');
+const { FORUM_ID, TBD_FORUM_ID, RESTRICTION_ROLE_ID, REVOKE_PREFIX, findBlockedWord, handleForumPost, handleForumRevoke } = require('../lib/forum-automod');
 const manage = require('../commands/manage');
 
 let nextId = 0;
@@ -57,7 +57,7 @@ test('manage creates a disabled forum rule with the requested forum, words and l
     const draft = [...client.automodDrafts.values()][0];
     assert.equal(draft.enabled, false);
     assert.equal(draft.trigger, 'Selling, Robux, USD');
-    assert.deepEqual(draft.allowedChannelIds, [FORUM_ID]);
+    assert.deepEqual(draft.allowedChannelIds, [FORUM_ID, TBD_FORUM_ID]);
     assert.equal(draft.logChannelId, '1577552335507562586');
     interaction.customId = 'manage_automod_draft_field';
     await manage.handleButton({ client, interaction });
@@ -213,6 +213,53 @@ test('only newly created matching forum posts lead to a role, deletion, log and 
     await Promise.all([handleForumPost(client, thread, true), handleForumPost(client, thread, true)]);
     await handleForumPost(client, thread, true);
     assert.deepEqual(calls, ['role', 'delete', 'log', 'dm']);
+});
+
+test('existing default rule also protects the second forum without changing saved settings', async () => {
+    const { client, thread, calls, rule } = setup();
+    rule.allowedChannelIds = [FORUM_ID];
+    thread.parentId = TBD_FORUM_ID;
+    await handleForumPost(client, thread, true);
+    assert.deepEqual(calls, ['role', 'delete', 'log', 'dm']);
+    assert.deepEqual(rule.allowedChannelIds, [FORUM_ID]);
+});
+
+test('forum channel filters apply to the actual forum, including the new forum', async () => {
+    for (const [parentId, allowed, ignored, expected] of [
+        [TBD_FORUM_ID, [], [TBD_FORUM_ID], false],
+        [FORUM_ID, [], [TBD_FORUM_ID], true],
+        [TBD_FORUM_ID, [TBD_FORUM_ID], [], true],
+        [FORUM_ID, [TBD_FORUM_ID], [], false],
+        [TBD_FORUM_ID, ['other'], [], false]
+    ]) {
+        const { client, thread, calls, rule } = setup();
+        thread.parentId = parentId;
+        rule.allowedChannelIds = allowed;
+        rule.ignoredChannelIds = ignored;
+        await handleForumPost(client, thread, true);
+        assert.equal(calls.includes('delete'), expected);
+    }
+});
+
+test('forum log embeds identify which forum a post came from', async () => {
+    const originalFetch = global.fetch;
+    try {
+        global.fetch = async () => ({ ok: true, json: async () => ({ data: [] }) });
+        for (const [parentId, label] of [[FORUM_ID, 'CM Trading Forum'], [TBD_FORUM_ID, 'TBD Trading Forum']]) {
+            const { client, thread, member, rule } = setup();
+            const messages = [];
+            thread.parentId = parentId;
+            member.displayName = 'PlayerName';
+            rule.logChannelId = 'logs';
+            thread.guild.channels = { cache: new Map([['logs', {
+                isTextBased: () => true, send: async payload => messages.push(payload)
+            }]]) };
+            await handleForumPost(client, thread, true);
+            assert.equal(messages[0].embeds[0].toJSON().fields.find(field => field.name === 'Forum').value, label);
+        }
+    } finally {
+        global.fetch = originalFetch;
+    }
 });
 
 test('concurrent distinct matching posts by the same author are both deleted', async () => {

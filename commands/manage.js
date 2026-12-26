@@ -16,6 +16,7 @@ const {
 const fs = require('fs');
 const path = require('path');
 const { RULE_CHOICES, parseDurationMs, normalizeInfractionStep } = require('../infractions');
+const { FORUM_ID, TBD_FORUM_ID } = require('../lib/forum-automod');
 
 const MANAGE_RULE_SELECT_ID = 'manage_infraction_rule_select';
 const MANAGE_PANEL_SELECT_ID = 'manage_panel_select';
@@ -2471,7 +2472,7 @@ function buildAutomodDraftPayload(draft, notice) {
         .setColor(0x000000)
         .setTitle('Manage Panel - Automod Rule Editor')
         .setDescription(draft.type === 'forum_automod'
-            ? 'New titles in <#1483292924673523815> matching any listed whole word trigger post deletion and a posting restriction. Administrators are always exempt.'
+            ? `New titles in <#${FORUM_ID}> and <#${TBD_FORUM_ID}> matching any listed whole word trigger post deletion and a posting restriction. Administrators are always exempt.`
             : 'Fine-tune this rule, then press Save.')
         .addFields(
             { name: 'Name', value: draft.name || typeLabel, inline: false },
@@ -3508,7 +3509,7 @@ module.exports = {
             const draft = interaction.customId === MANAGE_FORUM_AUTOMOD_CREATE_ID
                 ? buildAutomodDraftFromRule({
                     type: 'forum_automod', name: 'Forum Automod', trigger: 'Selling, Robux, USD',
-                    actions: ['delete'], enabled: false, allowedChannelIds: ['1483292924673523815'],
+                    actions: ['delete'], enabled: false, allowedChannelIds: [FORUM_ID, TBD_FORUM_ID],
                     logChannelId: '1577552335507562586'
                 }, interaction.user.id)
                 : createDefaultAutomodDraft(interaction.user.id);
