@@ -90,6 +90,7 @@ const HQ_PERMS_LOG_CHANNEL_ID_DEFAULT = '1517292575239704907';
 const HQ_GLOBAL_LOG_CHANNEL_ID_DEFAULT = '1517325234712219718';
 const BOOT_MARKER = 'trello-perms-sync-v3';
 const ADMIN_ONLY_COMMAND_NAMES = new Set([
+    'appealnotification',
     'perms',
     'logs',
     'enablecommands',
@@ -5720,6 +5721,9 @@ client.on('interactionCreate', async (interaction) => {
     if (await blacklistActions.handleWeekInteraction(client, interaction)) return;
 
     if (interaction.isModalSubmit()) {
+        if (interaction.customId.startsWith('appealnotification_modal:')) {
+            return await client.slashCommands.get('appealnotification').handleModalSubmit({ client, interaction });
+        }
         if (interaction.customId.startsWith('time_new_modal:')) {
             return await client.slashCommands.get('time').handleModalSubmit({ client, interaction });
         }
@@ -6005,6 +6009,11 @@ client.on('interactionCreate', async (interaction) => {
                 const handled = await sectionsCommand.handleButton({ client, interaction });
                 if (handled) return;
             }
+        }
+
+        if (interaction.customId.startsWith('appealnotification_confirm:')
+            || interaction.customId.startsWith('appealnotification_cancel:')) {
+            return await client.slashCommands.get('appealnotification').handleButton({ client, interaction });
         }
 
         if (interaction.customId.startsWith('appeal_resolved:')) {
