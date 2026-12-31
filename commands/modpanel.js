@@ -5,6 +5,53 @@ const {
 const statsCommand = require('./stats');
 
 const BANS_PER_PAGE = 20;
+const EASTERN_DATE = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric'
+});
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function calendarParts(timestamp) {
+    const parts = Object.fromEntries(EASTERN_DATE.formatToParts(new Date(timestamp))
+        .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
+    const day = Math.floor(Date.UTC(parts.year, parts.month - 1, parts.day) / DAY_MS);
+    return { day, week: Math.floor((day + 3) / 7), month: parts.year * 12 + parts.month - 1 };
+}
+
+function getQuotaStatistics(client, logs, moderatorId, now = new Date()) {
+    const nowTime = now.getTime();
+    const today = calendarParts(nowTime);
+    const entries = new Map();
+    for (const entry of logs) {
+        if (!statsCommand.isBanEntry(entry)) continue;
+        const timestamp = new Date(entry.timestamp || '').getTime();
+        const userId = String(entry.userId || '').trim();
+        const type = String(entry.blacklistType || '').trim().toLowerCase();
+        const rawModerator = String(entry.moderatorId || '').trim();
+        if (!Number.isFinite(timestamp) || timestamp > nowTime || !userId || !type || !rawModerator) continue;
+        const calendar = calendarParts(timestamp);
+        const key = `${calendar.month}:${userId}:${type}`;
+        const mod = client.whitelistedModeratorIds?.has(rawModerator)
+            ? String(client.statsOwnerId || '1486503754617323530') : rawModerator;
+        const existing = entries.get(key);
+        if (!existing || (existing.moderatorId === mod && timestamp < existing.timestamp)) {
+            entries.set(key, { timestamp, calendar, moderatorId: mod });
+        }
+    }
+
+    const own = [...entries.values()].filter(entry => entry.moderatorId === String(moderatorId));
+    const first = own.reduce((earliest, entry) =>
+        !earliest || entry.timestamp < earliest.timestamp ? entry : earliest, null);
+    const total = own.length;
+    return {
+        thisMonth: own.filter(entry => entry.calendar.month === today.month).length,
+        allTime: total,
+        lastMonth: own.filter(entry => entry.calendar.month === today.month - 1).length,
+        allMods: [...entries.values()].filter(entry => entry.calendar.month === today.month).length,
+        daily: first ? total / (today.day - first.calendar.day + 1) : 0,
+        weekly: first ? total / (today.week - first.calendar.week + 1) : 0,
+        monthly: first ? total / (today.month - first.calendar.month + 1) : 0
+    };
+}
 
 async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month, page) {
     const date = new Date(Date.UTC(year, month - 1, 15, 12));
@@ -74,38 +121,33 @@ async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month
 }
 
 function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
-    const { counts, totalBans } = statsCommand.getModeratorBanCounts(client, guildId, logs, now);
-    const userBans = counts.get(String(user.id)) || 0;
-    const share = totalBans > 0 ? (userBans / totalBans) * 100 : 0;
-    const quota = statsCommand.QUOTA_PERCENT;
-    const additionalNeeded = statsCommand.getAdditionalBansNeeded(userBans, totalBans);
+    const statistics = getQuotaStatistics(client, logs, user.id, now);
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
         year: 'numeric',
         timeZone: 'America/New_York'
     });
-    const standing = share >= quota
-        ? `✅ Above quota (${share.toFixed(1)}%)`
-        : `⚠️ Below quota (${share.toFixed(1)}%) — need ${additionalNeeded} more ban(s) to reach ${quota}%`;
-
     return new EmbedBuilder()
         .setColor(0x36393f)
-        .setTitle(`Your quota standing — ${monthLabel}`)
+        .setTitle(`Your ban statistics — ${monthLabel}`)
         .setDescription([
-            `Bans this month: **${userBans}**`,
-            `Total bans (all mods): **${totalBans}**`,
-            `Your share: **${share.toFixed(1)}%** (quota: ${quota}%)`,
+            `Bans this month: **${statistics.thisMonth}**`,
+            `Total bans all time: **${statistics.allTime}**`,
+            `Bans last month: **${statistics.lastMonth}**`,
+            `Bans all mods (this month): **${statistics.allMods}**`,
             '',
-            standing
+            `Average daily bans: **${statistics.daily.toFixed(2)}**`,
+            `Average weekly bans: **${statistics.weekly.toFixed(2)}**`,
+            `Average monthly bans: **${statistics.monthly.toFixed(2)}**`
         ].join('\n'));
 }
 
 module.exports = {
-    name: 'quota',
-    description: 'View your current-month moderation quota standing.',
+    name: 'modpanel',
+    description: 'View your moderation ban statistics.',
     data: new SlashCommandBuilder()
-        .setName('quota')
-        .setDescription('View your current-month moderation quota standing.'),
+        .setName('modpanel')
+        .setDescription('View your moderation ban statistics.'),
     async execute({ client, message }) {
         if (!message.guild) return null;
         return message.reply({ embeds: [buildQuotaEmbed(client, message.guild.id, message.author, client.getModLogs(message.guild.id))] });
@@ -116,7 +158,7 @@ module.exports = {
         }
         const now = new Date();
         const embed = buildQuotaEmbed(client, interaction.guild.id, interaction.user, client.getModLogs(interaction.guild.id), now).toJSON();
-        const [details, standing] = embed.description.split('\n\n');
+        const [details, averages] = embed.description.split('\n\n');
         const monthName = now.toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' });
         const container = new ContainerBuilder()
             .setAccentColor(embed.color)
@@ -133,7 +175,7 @@ module.exports = {
             )
             .addSectionComponents(
                 new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(standing))
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(averages))
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId('quota_recent_bans')
@@ -175,5 +217,6 @@ module.exports = {
         await interaction.deferUpdate();
         await interaction.editReply(await buildMonthlyBansPayload(client, interaction.guildId, moderatorId, year, month, page));
         return true;
-    }
+    },
+    getQuotaStatistics
 };

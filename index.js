@@ -122,7 +122,7 @@ const ADMIN_ONLY_COMMAND_NAMES = new Set([
     'watchlist'
 ]);
 const DEFAULT_PUBLIC_COMMAND_NAMES = new Set(['profile', 'avatar', 'remind', 'pumpkinmask', 'time', 'timezone']);
-const MANUAL_MODERATOR_COMMAND_NAMES = new Set(['info', 'search', 'recentbans', 'quota', 'register', 'viewinfractions']);
+const MANUAL_MODERATOR_COMMAND_NAMES = new Set(['info', 'search', 'recentbans', 'modpanel', 'register', 'viewinfractions']);
 
 function trelloRequestJson(url) {
     return new Promise((resolve, reject) => {
@@ -3925,6 +3925,9 @@ client.getCommandAccessLevel = (commandName) => {
     if (client.commandAccessLevels.has(name)) {
         return client.commandAccessLevels.get(name);
     }
+    if (name === 'modpanel' && client.commandAccessLevels.has('quota')) {
+        return client.commandAccessLevels.get('quota');
+    }
     if (name === 'search' && client.commandAccessLevels.has('displayname')) {
         return client.commandAccessLevels.get('displayname');
     }
@@ -5996,7 +5999,7 @@ client.on('interactionCreate', async (interaction) => {
         }
         if (interaction.customId === 'quota_quests' || interaction.customId === 'quota_recent_bans'
             || interaction.customId.startsWith('quota_bans_page:')) {
-            const quotaCommand = client.slashCommands.get('quota');
+            const quotaCommand = client.slashCommands.get('modpanel');
             if (quotaCommand && typeof quotaCommand.handleButton === 'function') {
                 const handled = await quotaCommand.handleButton({ client, interaction });
                 if (handled) return;

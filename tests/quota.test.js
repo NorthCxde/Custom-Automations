@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const stats = require('../commands/stats');
-const quota = require('../commands/quota');
+const quota = require('../commands/modpanel');
 const { buildSummaryEmbed } = require('../commands/summary');
 const { ComponentType, MessageFlags } = require('discord.js');
 
@@ -25,20 +25,7 @@ function fixture(counts) {
     };
 }
 
-async function quotaDescription(client, id = moderatorId) {
-    let response;
-    await quota.executeInteraction({
-        client,
-        interaction: {
-            guild: { id: guildId }, user: { id },
-            reply: async payload => { response = payload; }
-        }
-    });
-    const components = response.components[0].toJSON().components;
-    return `${components[1].components[0].content}\n\n${components[2].components[0].content}`;
-}
-
-test('/quota displays its existing statistics in a private component with a Quests button', async () => {
+test('/modpanel displays the requested statistics privately and retains both buttons', async () => {
     const client = fixture({ [moderatorId]: 6, [otherId]: 94 });
     let response;
     await quota.executeInteraction({
@@ -49,17 +36,23 @@ test('/quota displays its existing statistics in a private component with a Ques
         }
     });
     assert.equal(response.flags, MessageFlags.Ephemeral | MessageFlags.IsComponentsV2);
+    assert.equal(quota.data.toJSON().name, 'modpanel');
     const container = response.components[0].toJSON();
     assert.equal(container.type, ComponentType.Container);
-    assert.match(container.components[0].content, /^## Your quota standing — /);
+    assert.match(container.components[0].content, /^## Your ban statistics — /);
     const section = container.components[1];
     assert.equal(section.type, ComponentType.Section);
     assert.equal(section.components[0].content, [
-        'Bans this month: **6**',
-        'Total bans (all mods): **100**',
-        'Your share: **6.0%** (quota: 6%)'
+        'Bans this month: **0**',
+        'Total bans all time: **0**',
+        'Bans last month: **0**',
+        'Bans all mods (this month): **0**'
     ].join('\n'));
-    assert.equal(container.components[2].components[0].content, '✅ Above quota (6.0%)');
+    assert.equal(container.components[2].components[0].content, [
+        'Average daily bans: **0.00**',
+        'Average weekly bans: **0.00**',
+        'Average monthly bans: **0.00**'
+    ].join('\n'));
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -71,6 +64,67 @@ test('/quota displays its existing statistics in a private component with a Ques
         reply: async payload => { buttonResponse = payload; }
     } }), true);
     assert.deepEqual(buttonResponse, { content: 'Coming Soon', flags: MessageFlags.Ephemeral });
+});
+
+test('quota uses Eastern calendar periods, unique monthly bans, and no overrides', () => {
+    const client = fixture({ [moderatorId]: 500, [otherId]: 500 });
+    const ban = (userId, timestamp, moderator = moderatorId, type = 'Blacklist') => ({
+        action: 'ban', source: 'trello_blacklist', moderatorId: moderator,
+        userId, blacklistType: type, timestamp
+    });
+    const logs = [
+        ban('one', '2026-12-30T06:00:00Z'),
+        ban('one', '2026-12-28T06:00:00Z'),
+        ban('two', '2027-01-01T04:30:00Z'),
+        ban('three', '2027-01-01T05:30:00Z'),
+        ban('one', '2027-01-03T05:00:00Z'),
+        ban('four', '2027-01-03T05:00:00Z', otherId),
+        ban('future', '2027-01-05T05:00:00Z'),
+        { ...ban('discord', '2027-01-03T05:00:00Z'), source: 'discord' }
+    ];
+    const before = structuredClone(logs);
+    const result = quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-04T06:00:00Z'));
+    assert.deepEqual(result, {
+        thisMonth: 2, allTime: 4, lastMonth: 2, allMods: 3,
+        daily: 4 / 8, weekly: 4 / 2, monthly: 4 / 2
+    });
+    assert.deepEqual(logs, before);
+    assert.equal([...client.statsOverrides.get(guildId).values()][0].get(moderatorId), 500);
+});
+
+test('quota averages include inactive periods and zero-bans moderators', () => {
+    const client = fixture({});
+    const logs = [{
+        action: 'blacklist', source: 'trello_blacklist', userId: 'player',
+        blacklistType: 'Blacklist', moderatorId, timestamp: '2026-03-08T06:00:00Z'
+    }];
+    const now = new Date('2026-04-06T16:00:00Z');
+    const result = quota.getQuotaStatistics(client, logs, moderatorId, now);
+    assert.equal(result.daily, 1 / 30);
+    assert.equal(result.weekly, 1 / 6);
+    assert.equal(result.monthly, 1 / 2);
+    assert.equal(result.lastMonth, 1);
+    assert.deepEqual(quota.getQuotaStatistics(client, logs, otherId, now), {
+        thisMonth: 0, allTime: 0, lastMonth: 0, allMods: 0, daily: 0, weekly: 0, monthly: 0
+    });
+});
+
+test('/modpanel renders recorded bans rather than manual overrides', async () => {
+    const client = fixture({ [moderatorId]: 99 });
+    client.logs.push({
+        moderatorId, action: 'ban', source: 'trello_blacklist', userId: 'player',
+        blacklistType: 'Blacklist', timestamp: new Date().toISOString()
+    });
+    let response;
+    await quota.executeInteraction({
+        client,
+        interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
+    });
+    const sections = response.components[0].toJSON().components;
+    assert.match(sections[1].components[0].content, /Bans this month: \*\*1\*\*/);
+    assert.match(sections[1].components[0].content, /Total bans all time: \*\*1\*\*/);
+    assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*1\*\*/);
+    assert.match(sections[2].components[0].content, /Average monthly bans: \*\*1\.00\*\*/);
 });
 
 test('Recent Bans privately shows only the users logged Trello bans this Eastern month with pagination', async () => {
@@ -184,7 +238,7 @@ test('a failed username lookup keeps IDs and reports the failure', async t => {
     assert.equal(log.mock.callCount(), 1);
 });
 
-test('six percent passes consistently across stats, quota and summary without changing saved progress', async () => {
+test('six percent passes in stats and summary without changing saved progress', async () => {
     const client = fixture({ [moderatorId]: 6, [otherId]: 88, [traineeId]: 6 });
     const guild = { id: guildId, members: { fetch: async () => null } };
     const before = [...client.statsOverrides.get(guildId).values()][0];
@@ -193,26 +247,11 @@ test('six percent passes consistently across stats, quota and summary without ch
     assert.equal(stats.QUOTA_PERCENT, 6);
     const statsEmbed = (await stats.buildStatsEmbed(client, guild, client.logs)).toJSON();
     assert.match(statsEmbed.description, new RegExp(`✅ <@${moderatorId}> — 6 bans \\(6\\.0%\\)`));
-    const description = await quotaDescription(client);
-    assert.match(description, /quota: 6%/);
-    assert.match(description, /✅ Above quota \(6\.0%\)/);
     const summary = buildSummaryEmbed(client, guild, false, [traineeId]).toJSON();
     assert.match(summary.description, new RegExp(`<@${moderatorId}> ✅`));
     assert.match(summary.fields[0].value, new RegExp(`<@${traineeId}> ✅`));
     assert.deepEqual([...before.entries()], savedCounts);
     assert.deepEqual(client.logs, []);
-});
-
-test('quota reports required additional bans including growth in the total', async () => {
-    for (const [own, other, expected] of [[5, 95, 2], [0, 0, 1], [6, 94, 0]]) {
-        const client = fixture({ [moderatorId]: own, [otherId]: other });
-        const description = await quotaDescription(client);
-        if (expected) {
-            assert.match(description, new RegExp(`need ${expected} more ban\\(s\\) to reach 6%`));
-        } else {
-            assert.match(description, /✅ Above quota/);
-        }
-    }
 });
 
 test('below six percent remains below quota in stats and summary', async () => {
@@ -222,7 +261,6 @@ test('below six percent remains below quota in stats and summary', async () => {
         new RegExp(`⚠️ <@${moderatorId}>`));
     assert.match(buildSummaryEmbed(client, guild).toJSON().description,
         new RegExp(`<@${moderatorId}> ⚠️`));
-    assert.match(await quotaDescription(client), /⚠️ Below quota \(5\.0%\)/);
 });
 
 test('stats and summary use red below 3%, warning from 3% and green at 6%', async () => {
@@ -238,7 +276,7 @@ test('stats and summary use red below 3%, warning from 3% and green at 6%', asyn
     }
 });
 
-test('stats necessities is opt-in and uses the same additional-ban calculation as quota', async () => {
+test('stats necessities is opt-in and uses the additional-ban calculation', async () => {
     const client = fixture({ [moderatorId]: 5, [otherId]: 95, [traineeId]: 0 });
     const guild = { id: guildId, members: { fetch: async () => null } };
     const overrides = [...client.statsOverrides.get(guildId).values()][0];
@@ -264,7 +302,6 @@ test('stats necessities is opt-in and uses the same additional-ban calculation a
         assert.equal(zeroLine.includes(' - **Needs 7**'), enabled);
         assert.doesNotMatch(aboveLine, /Needs/);
     }
-    assert.match(await quotaDescription(client), /need 2 more ban/);
     assert.deepEqual([...overrides.entries()], before);
     assert.deepEqual(client.logs, []);
 });
@@ -276,5 +313,4 @@ test('stats necessities handles no bans and leaves the default display unchanged
     const enabledDescription = (await stats.buildStatsEmbed(client, guild, client.logs, true)).toJSON().description;
     assert.doesNotMatch(defaultDescription, /Needs/);
     assert.match(enabledDescription, /0 bans \(0\.0%\) - \*\*Needs 1\*\*/);
-    assert.match(await quotaDescription(client), /need 1 more ban/);
 });
