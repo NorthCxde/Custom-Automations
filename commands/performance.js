@@ -11,22 +11,21 @@ const EASTERN_DATE = new Intl.DateTimeFormat('en-US', {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const DECREASE_TIERS = [
-    [0, 19, 'Neutral Performance'],
-    [20, 30, 'Decent Performance'],
-    [40, 50, 'Slightly Underperforming'],
-    [60, 60, 'Underperforming'],
-    [70, 70, 'Highly Underperforming'],
-    [80, 80, 'Heavily Underperforming'],
-    [90, 100, 'At Risk']
+    [0, 9, 'Neutral Performance'],
+    [10, 20, 'Decent Performance'],
+    [30, 40, 'Slightly Underperforming'],
+    [50, 60, 'Underperforming'],
+    [70, 80, 'Highly Underperforming'],
+    [90, 100, 'Heavily Underperforming']
 ];
 const INCREASE_TIERS = [
     [0, 0, 'Neutral Performance'],
-    [1, 19, 'Better Performance'],
-    [20, 40, 'Good Performance'],
-    [50, 60, 'Great Performance'],
-    [70, 80, 'Amazing Performance'],
-    [90, 140, 'Spectacular Performance'],
-    [150, Infinity, 'Perfect Performance']
+    [30, 70, 'Better Performance'],
+    [80, 150, 'Good Performance'],
+    [200, 400, 'Great Performance'],
+    [500, 700, 'Amazing Performance'],
+    [800, 1000, 'Spectacular Performance'],
+    [1100, Infinity, 'Perfect Performance']
 ];
 
 function getPerformance(current, previous) {

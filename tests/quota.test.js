@@ -75,7 +75,7 @@ test('/performance compares current bans with the entire previous month', async 
     const { year, month } = stats.getMonthRange(now);
     const previous = new Date(Date.UTC(year, month - 1, 15, 12)).toISOString();
     for (const [current, previousCount, expected] of [
-        [0, 1, 'At Risk'], [2, 1, 'Spectacular Performance'], [1, 1, 'Neutral Performance']
+        [0, 1, 'Heavily Underperforming'], [2, 1, 'Good Performance'], [1, 1, 'Neutral Performance']
     ]) {
         const client = fixture({});
         const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
@@ -115,23 +115,31 @@ test('/performance compares this week with the unrounded all-time weekly average
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
     const content = response.components[0].toJSON().components[3].content;
-    assert.match(content, /\*\*Weekly Average:\*\* `Great Performance` \(\+50\.00%\) — `2` this week vs `1` weekly average \(rounded\)/);
+    assert.match(content, /\*\*Weekly Average:\*\* `Better Performance` \(\+50\.00%\) — `2` this week vs `1` weekly average \(rounded\)/);
 });
 
 test('performance tiers cover requested thresholds, gaps, and zero baselines', () => {
     for (const [current, expected] of [
-        [0, 'At Risk'], [10, 'At Risk'], [20, 'Heavily Underperforming'],
-        [30, 'Highly Underperforming'], [40, 'Underperforming'],
-        [50, 'Slightly Underperforming'], [60, 'Slightly Underperforming'],
-        [70, 'Decent Performance'], [80, 'Decent Performance'], [81, 'Neutral Performance'],
-        [100, 'Neutral Performance'], [101, 'Better Performance'], [119, 'Better Performance'],
-        [120, 'Good Performance'], [140, 'Good Performance'], [150, 'Great Performance'],
-        [160, 'Great Performance'], [170, 'Amazing Performance'], [180, 'Amazing Performance'],
-        [190, 'Spectacular Performance'], [240, 'Spectacular Performance'],
-        [250, 'Perfect Performance'], [350, 'Perfect Performance'], [500, 'Perfect Performance'],
-        [65, 'Decent Performance'], [64, 'Slightly Underperforming'],
-        [145, 'Good Performance'], [146, 'Great Performance'],
-        [245, 'Spectacular Performance'], [246, 'Perfect Performance']
+        [0, 'Heavily Underperforming'], [10, 'Heavily Underperforming'],
+        [20, 'Highly Underperforming'], [30, 'Highly Underperforming'],
+        [40, 'Underperforming'], [50, 'Underperforming'],
+        [60, 'Slightly Underperforming'], [70, 'Slightly Underperforming'],
+        [80, 'Decent Performance'], [90, 'Decent Performance'],
+        [91, 'Neutral Performance'], [100, 'Neutral Performance'],
+        [130, 'Better Performance'], [170, 'Better Performance'],
+        [180, 'Good Performance'], [250, 'Good Performance'],
+        [300, 'Great Performance'], [500, 'Great Performance'],
+        [600, 'Amazing Performance'], [800, 'Amazing Performance'],
+        [900, 'Spectacular Performance'], [1100, 'Spectacular Performance'],
+        [1200, 'Perfect Performance'], [2100, 'Perfect Performance'], [2200, 'Perfect Performance'],
+        [15, 'Highly Underperforming'], [14, 'Heavily Underperforming'],
+        [35, 'Underperforming'], [34, 'Highly Underperforming'],
+        [115, 'Neutral Performance'], [116, 'Better Performance'],
+        [175, 'Better Performance'], [176, 'Good Performance'],
+        [275, 'Good Performance'], [276, 'Great Performance'],
+        [550, 'Great Performance'], [551, 'Amazing Performance'],
+        [850, 'Amazing Performance'], [851, 'Spectacular Performance'],
+        [1150, 'Spectacular Performance'], [1151, 'Perfect Performance']
     ]) {
         assert.equal(quota.getPerformance(current, 100).label, expected, `current=${current}`);
     }
