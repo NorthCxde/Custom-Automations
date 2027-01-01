@@ -160,7 +160,8 @@ async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month
 function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const statistics = getQuotaStatistics(client, logs, user.id, now);
     const performance = getPerformance(statistics.thisMonth, statistics.lastMonth);
-    const change = performance.change === null ? '' : ` (${performance.change > 0 ? '+' : ''}${performance.change.toFixed(2)}%)`;
+    const averagePerformance = getPerformance(statistics.thisMonth, statistics.monthly);
+    const formatChange = result => result.change === null ? '' : ` (${result.change > 0 ? '+' : ''}${result.change.toFixed(2)}%)`;
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
         year: 'numeric',
@@ -168,25 +169,26 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     });
     return new EmbedBuilder()
         .setColor(0x36393f)
-        .setTitle(`Your ban statistics — ${monthLabel}`)
+        .setTitle(`Mod Performance — ${monthLabel}`)
         .setDescription([
             `Bans this month: **${statistics.thisMonth}**`,
             `Bans last month: **${statistics.lastMonth}**`,
             `Bans all mods (this month): **${statistics.allMods}**`,
             '',
-            `Average daily bans: **${statistics.daily.toFixed(2)}**`,
-            `Average weekly bans: **${statistics.weekly.toFixed(2)}**`,
-            `Average monthly bans: **${statistics.monthly.toFixed(2)}**`,
+            `Average daily bans: **${statistics.daily.toFixed(0)}**`,
+            `Average weekly bans: **${statistics.weekly.toFixed(0)}**`,
+            `Average monthly bans: **${statistics.monthly.toFixed(0)}**`,
             '',
-            `**${performance.label}**${change} — ${statistics.thisMonth} this month vs ${statistics.lastMonth} last month`
+            `**Bans:** **${performance.label}**${formatChange(performance)} — \`${statistics.thisMonth}\` this month vs \`${statistics.lastMonth}\` last month`,
+            `**Averages:** **${averagePerformance.label}**${formatChange(averagePerformance)} — \`${statistics.thisMonth}\` this month vs \`${statistics.monthly.toFixed(0)}\` monthly average (rounded)`
         ].join('\n'));
 }
 
 module.exports = {
-    name: 'modpanel',
+    name: 'performance',
     description: 'View your moderation ban statistics.',
     data: new SlashCommandBuilder()
-        .setName('modpanel')
+        .setName('performance')
         .setDescription('View your moderation ban statistics.'),
     async execute({ client, message }) {
         if (!message.guild) return null;
@@ -224,7 +226,7 @@ module.exports = {
                     )
             )
             .addTextDisplayComponents(new TextDisplayBuilder()
-                .setContent(`### <:performance:1356003575758589972> Performance\n${performance}`));
+                .setContent(`### <:performance:1356003575758589972> Mod Performance\n${performance}`));
         return interaction.reply({
             components: [container],
             flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const stats = require('../commands/stats');
-const quota = require('../commands/modpanel');
+const quota = require('../commands/performance');
 const { buildSummaryEmbed } = require('../commands/summary');
 const { ComponentType, MessageFlags } = require('discord.js');
 
@@ -25,7 +25,7 @@ function fixture(counts) {
     };
 }
 
-test('/modpanel displays the requested statistics privately and retains both buttons', async () => {
+test('/performance displays the requested statistics privately and retains both buttons', async () => {
     const client = fixture({ [moderatorId]: 6, [otherId]: 94 });
     let response;
     await quota.executeInteraction({
@@ -36,10 +36,10 @@ test('/modpanel displays the requested statistics privately and retains both but
         }
     });
     assert.equal(response.flags, MessageFlags.Ephemeral | MessageFlags.IsComponentsV2);
-    assert.equal(quota.data.toJSON().name, 'modpanel');
+    assert.equal(quota.data.toJSON().name, 'performance');
     const container = response.components[0].toJSON();
     assert.equal(container.type, ComponentType.Container);
-    assert.match(container.components[0].content, /^## Your ban statistics — /);
+    assert.match(container.components[0].content, /^## Mod Performance — /);
     const section = container.components[1];
     assert.equal(section.type, ComponentType.Section);
     assert.equal(section.components[0].content, [
@@ -50,12 +50,12 @@ test('/modpanel displays the requested statistics privately and retains both but
     ].join('\n'));
     assert.equal(container.components[2].components[0].content, [
         '### 📊 Averages',
-        'Average daily bans: **0.00**',
-        'Average weekly bans: **0.00**',
-        'Average monthly bans: **0.00**'
+        'Average daily bans: **0**',
+        'Average weekly bans: **0**',
+        'Average monthly bans: **0**'
     ].join('\n'));
     assert.equal(container.components[3].content,
-        '### <:performance:1356003575758589972> Performance\n**Neutral Performance** — 0 this month vs 0 last month');
+        '### <:performance:1356003575758589972> Mod Performance\n**Bans:** **Neutral Performance** — `0` this month vs `0` last month\n**Averages:** **Neutral Performance** — `0` this month vs `0` monthly average (rounded)');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -69,7 +69,7 @@ test('/modpanel displays the requested statistics privately and retains both but
     assert.deepEqual(buttonResponse, { content: 'Coming Soon', flags: MessageFlags.Ephemeral });
 });
 
-test('/modpanel compares current bans with the entire previous month', async () => {
+test('/performance compares current bans with the entire previous month', async () => {
     const now = new Date();
     const { year, month } = stats.getMonthRange(now);
     const previous = new Date(Date.UTC(year, month - 1, 15, 12)).toISOString();
@@ -91,8 +91,29 @@ test('/modpanel compares current bans with the entire previous month', async () 
         });
         const performance = payload.components[0].toJSON().components[3].content;
         assert.ok(performance.includes(`**${expected}**`));
-        assert.ok(performance.includes(`${current} this month vs ${previousCount} last month`));
+        assert.ok(performance.includes(`\`${current}\` this month vs \`${previousCount}\` last month`));
     }
+});
+
+test('/performance compares this month with the unrounded all-time monthly average', async () => {
+    const now = new Date();
+    const { year, month } = stats.getMonthRange(now);
+    const client = fixture({});
+    const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
+    client.logs.push(
+        { ...base, userId: 'current1', timestamp: now.toISOString() },
+        { ...base, userId: 'current2', timestamp: now.toISOString() },
+        { ...base, userId: 'previous', timestamp: new Date(Date.UTC(year, month - 1, 15, 12)).toISOString() },
+        { ...base, userId: 'earlier', timestamp: new Date(Date.UTC(year, month - 2, 15, 12)).toISOString() }
+    );
+    let response;
+    await quota.executeInteraction({
+        client,
+        interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
+    });
+    const content = response.components[0].toJSON().components[3].content;
+    assert.match(content, /\*\*Bans:\*\* \*\*Spectacular Performance\*\* \(\+100\.00%\) — `2` this month vs `1` last month/);
+    assert.match(content, /\*\*Averages:\*\* \*\*Great Performance\*\* \(\+50\.00%\) — `2` this month vs `1` monthly average \(rounded\)/);
 });
 
 test('performance tiers cover requested thresholds, gaps, and zero baselines', () => {
@@ -160,7 +181,7 @@ test('quota averages include inactive periods and zero-bans moderators', () => {
     });
 });
 
-test('/modpanel renders recorded bans rather than manual overrides', async () => {
+test('/performance renders recorded bans rather than manual overrides', async () => {
     const client = fixture({ [moderatorId]: 99 });
     client.logs.push({
         moderatorId, action: 'ban', source: 'trello_blacklist', userId: 'player',
@@ -175,7 +196,7 @@ test('/modpanel renders recorded bans rather than manual overrides', async () =>
     assert.match(sections[1].components[0].content, /Bans this month: \*\*1\*\*/);
     assert.doesNotMatch(sections[1].components[0].content, /Total bans all time/);
     assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*1\*\*/);
-    assert.match(sections[2].components[0].content, /Average monthly bans: \*\*1\.00\*\*/);
+    assert.match(sections[2].components[0].content, /Average monthly bans: \*\*1\*\*/);
 });
 
 test('Recent Bans privately shows only the users logged Trello bans this Eastern month with pagination', async () => {
