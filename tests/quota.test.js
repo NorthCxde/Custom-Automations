@@ -50,7 +50,7 @@ test('/performance displays the requested statistics privately and retains both 
         'Bans last month: **0**',
         'Bans all mods (this month): **0**'
     ]);
-    assert.match(totals[4], /^Bans All Time: \*\*0\*\*(?: \(<t:\d+:R>\))?$/);
+    assert.match(totals[4], /^Bans All Time: \*\*0\*\*(?: \(Starts Recording <t:\d+:R>\))?$/);
     assert.deepEqual(container.components[2], { type: ComponentType.Separator, divider: false, spacing: SeparatorSpacingSize.Large });
     const averageLines = container.components[3].components[0].content.split('\n');
     assert.equal(averageLines[0], '### 📊 Averages');
@@ -261,7 +261,7 @@ test('all-time bans start at January 2027 Eastern and keep counting in later yea
         { ...base, userId: 'later', timestamp: '2028-01-01T05:00:00Z' }
     ];
     const description = now => quota.buildQuotaEmbed(client, guildId, { id: moderatorId }, logs, new Date(now)).toJSON().description;
-    assert.match(description('2027-01-01T04:59:59Z'), /Bans All Time: \*\*0\*\* \(<t:1798779600:R>\)/);
+    assert.match(description('2027-01-01T04:59:59Z'), /Bans All Time: \*\*0\*\* \(Starts Recording <t:1798779600:R>\)/);
     assert.match(description('2027-01-01T05:00:00Z'), /Bans All Time: \*\*1\*\*(?:\n|$)/);
     assert.doesNotMatch(description('2027-01-01T05:00:00Z'), /Bans All Time: \*\*1\*\* \(/);
     assert.equal(quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-02-02T05:00:00Z')).allTime, 2);

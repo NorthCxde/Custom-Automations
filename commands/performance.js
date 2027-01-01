@@ -200,7 +200,7 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const periodEnds = getAveragePeriodEnds(now);
     const formatCount = value => Math.round(value).toLocaleString('en-US');
     const formatChange = result => result.change === null ? '' : ` (${result.change > 0 ? '+' : ''}${result.change.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)`;
-    const startNote = now.getTime() < ALL_TIME_START ? ` (<t:${ALL_TIME_START / 1000}:R>)` : '';
+    const startNote = now.getTime() < ALL_TIME_START ? ` (Starts Recording <t:${ALL_TIME_START / 1000}:R>)` : '';
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
         year: 'numeric',
