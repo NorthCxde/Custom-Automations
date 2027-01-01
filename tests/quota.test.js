@@ -55,7 +55,7 @@ test('/performance displays the requested statistics privately and retains both 
     assert.match(averageLines[2], /^Average weekly bans: \*\*0\*\* · next period <t:\d+:R>$/);
     assert.match(averageLines[3], /^Average monthly bans: \*\*0\*\* · next period <t:\d+:R>$/);
     assert.equal(container.components[3].content,
-        '### <:performance:1356003575758589972> Mod Performance\n**Weekly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Weekly Average vs This Week\n\n**Monthly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Monthly Average:** `Neutral Performance` — `0` -> `0`\n-# Monthly Average vs This Month');
+        '### <:performance:1356003575758589972> Mod Performance\n**Weekly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n\n**Monthly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Monthly Average:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -108,7 +108,7 @@ test('/performance compares current bans with the entire previous month', async 
     }
 });
 
-test('/performance compares this week with the unrounded all-time weekly average', async () => {
+test('/performance applies both weekly rating charts to previous and current week bans', async () => {
     const now = new Date();
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
         timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric'
@@ -128,10 +128,10 @@ test('/performance compares this week with the unrounded all-time weekly average
     });
     const content = response.components[0].toJSON().components[3].content;
     assert.match(content, /\*\*Weekly Bans:\*\* `Good Performance` \(\+100\.00%\) — `1` -> `2`/);
-    assert.match(content, /\*\*Weekly Average:\*\* `Increased Performance` \(\+50\.00%\) — `1` -> `2`/);
+    assert.match(content, /\*\*Weekly Average:\*\* `Great Performance` \(\+100\.00%\) — `1` -> `2`\n-# Last Week vs This Week/);
 });
 
-test('/performance compares this month with the unrounded all-time monthly average', async () => {
+test('/performance applies both monthly rating charts to previous and current month bans', async () => {
     const now = new Date();
     const { year, month } = stats.getMonthRange(now);
     const client = fixture({});
@@ -149,7 +149,7 @@ test('/performance compares this month with the unrounded all-time monthly avera
     });
     const content = response.components[0].toJSON().components[3].content;
     assert.match(content, /\*\*Monthly Bans:\*\* `Good Performance` \(\+100\.00%\) — `1` -> `2`/);
-    assert.match(content, /\*\*Monthly Average:\*\* `Increased Performance` \(\+50\.00%\) — `1` -> `2`/);
+    assert.match(content, /\*\*Monthly Average:\*\* `Great Performance` \(\+100\.00%\) — `1` -> `2`\n-# Last Month vs This Month/);
 });
 
 test('weekly performance uses its own continuous rating thresholds', () => {
@@ -162,12 +162,12 @@ test('weekly performance uses its own continuous rating thresholds', () => {
         [110, 'Increased Performance'], [199.5, 'Increased Performance'],
         [200, 'Great Performance'], [300, 'Great Performance']
     ]) {
-        assert.equal(quota.getWeeklyPerformance(current, 100).label, expected, `current=${current}`);
+        assert.equal(quota.getAveragePerformance(current, 100).label, expected, `current=${current}`);
     }
-    assert.deepEqual(quota.getWeeklyPerformance(0, 0), { label: 'Neutral Performance', change: null });
-    assert.deepEqual(quota.getWeeklyPerformance(1, 0), { label: 'No weekly average comparison', change: null });
-    assert.deepEqual(quota.getWeeklyPerformance(1, 0, 'monthly'), { label: 'No monthly average comparison', change: null });
-    assert.equal(quota.getWeeklyPerformance(1, 100000).label, 'Decreased Performance');
+    assert.deepEqual(quota.getAveragePerformance(0, 0), { label: 'Neutral Performance', change: null });
+    assert.deepEqual(quota.getAveragePerformance(1, 0), { label: 'No previous-week comparison', change: null });
+    assert.deepEqual(quota.getAveragePerformance(1, 0, 'month'), { label: 'No previous-month comparison', change: null });
+    assert.equal(quota.getAveragePerformance(1, 100000).label, 'Decreased Performance');
 });
 
 test('performance tiers cover requested thresholds, gaps, and zero baselines', () => {
@@ -277,6 +277,8 @@ test('/performance renders recorded bans rather than manual overrides', async ()
     assert.doesNotMatch(sections[1].components[0].content, /Total bans all time/);
     assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*1\*\*/);
     assert.match(sections[2].components[0].content, /Average monthly bans: \*\*1\*\*/);
+    assert.match(sections[3].content, /\*\*Weekly Average:\*\* `No previous-week comparison` — `0` -> `1`/);
+    assert.match(sections[3].content, /\*\*Monthly Average:\*\* `No previous-month comparison` — `0` -> `1`/);
 });
 
 test('/adminperformance privately shows the selected moderator and their paginated bans', async () => {
