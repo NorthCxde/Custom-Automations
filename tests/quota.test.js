@@ -56,7 +56,7 @@ test('/performance displays the requested statistics privately and retains both 
         'Average monthly bans: **0**'
     ].join('\n'));
     assert.equal(container.components[3].content,
-        '### <:performance:1356003575758589972> Mod Performance\n**Bans:** `Neutral Performance` — `0` -> `0`\n**Weekly Average:** `Neutral Performance` — `0` -> `0`');
+        '### <:performance:1356003575758589972> Mod Performance\n**Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Weekly Average vs This Week');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
