@@ -56,7 +56,7 @@ test('/performance displays the requested statistics privately and retains both 
         'Average monthly bans: **0**'
     ].join('\n'));
     assert.equal(container.components[3].content,
-        '### <:performance:1356003575758589972> Mod Performance\n**Bans:** `Neutral Performance` — `0` this month vs `0` last month\n**Weekly Average:** `Neutral Performance` — `0` this week vs `0` weekly average (rounded)');
+        '### <:performance:1356003575758589972> Mod Performance\n**Bans:** `Neutral Performance` — `0` -> `0`\n**Weekly Average:** `Neutral Performance` — `0` -> `0`');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -92,7 +92,7 @@ test('/performance compares current bans with the entire previous month', async 
         });
         const performance = payload.components[0].toJSON().components[3].content;
         assert.ok(performance.includes(`\`${expected}\``));
-        assert.ok(performance.includes(`\`${current}\` this month vs \`${previousCount}\` last month`));
+        assert.ok(performance.includes(`\`${previousCount}\` -> \`${current}\``));
     }
 });
 
@@ -115,7 +115,7 @@ test('/performance compares this week with the unrounded all-time weekly average
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
     const content = response.components[0].toJSON().components[3].content;
-    assert.match(content, /\*\*Weekly Average:\*\* `Increased Performance` \(\+50\.00%\) — `2` this week vs `1` weekly average \(rounded\)/);
+    assert.match(content, /\*\*Weekly Average:\*\* `Increased Performance` \(\+50\.00%\) — `1` -> `2`/);
 });
 
 test('weekly performance uses its own continuous rating thresholds', () => {

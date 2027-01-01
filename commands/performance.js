@@ -199,8 +199,8 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
             `Average weekly bans: **${statistics.weekly.toFixed(0)}**`,
             `Average monthly bans: **${statistics.monthly.toFixed(0)}**`,
             '',
-            `**Bans:** \`${performance.label}\`${formatChange(performance)} — \`${statistics.thisMonth}\` this month vs \`${statistics.lastMonth}\` last month`,
-            `**Weekly Average:** \`${averagePerformance.label}\`${formatChange(averagePerformance)} — \`${statistics.thisWeek}\` this week vs \`${statistics.weekly.toFixed(0)}\` weekly average (rounded)`
+            `**Bans:** \`${performance.label}\`${formatChange(performance)} — \`${statistics.lastMonth}\` -> \`${statistics.thisMonth}\``,
+            `**Weekly Average:** \`${averagePerformance.label}\`${formatChange(averagePerformance)} — \`${statistics.weekly.toFixed(0)}\` -> \`${statistics.thisWeek}\``
         ].join('\n'));
 }
 
