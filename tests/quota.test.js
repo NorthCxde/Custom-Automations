@@ -43,13 +43,13 @@ test('/modpanel displays the requested statistics privately and retains both but
     const section = container.components[1];
     assert.equal(section.type, ComponentType.Section);
     assert.equal(section.components[0].content, [
-        '### Ban totals',
+        '### <:ban:1356003566925512934> Ban totals',
         'Bans this month: **0**',
         'Bans last month: **0**',
         'Bans all mods (this month): **0**'
     ].join('\n'));
     assert.equal(container.components[2].components[0].content, [
-        '### Averages',
+        '### 📊 Averages',
         'Average daily bans: **0.00**',
         'Average weekly bans: **0.00**',
         'Average monthly bans: **0.00**'
