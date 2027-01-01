@@ -7,6 +7,7 @@ const statsCommand = require('./stats');
 
 const BANS_PER_PAGE = 20;
 const EASTERN_TIME_ZONE = 'America/New_York';
+const ALL_TIME_START = DateTime.fromObject({ year: 2027, month: 1, day: 1 }, { zone: EASTERN_TIME_ZONE }).toMillis();
 const EASTERN_DATE = new Intl.DateTimeFormat('en-US', {
     timeZone: EASTERN_TIME_ZONE, year: 'numeric', month: 'numeric', day: 'numeric'
 });
@@ -113,6 +114,7 @@ function getQuotaStatistics(client, logs, moderatorId, now = new Date()) {
         thisMonth: own.filter(entry => entry.calendar.month === today.month).length,
         lastMonth: own.filter(entry => entry.calendar.month === today.month - 1).length,
         allMods: [...entries.values()].filter(entry => entry.calendar.month === today.month).length,
+        allTime: own.filter(entry => entry.timestamp >= ALL_TIME_START).length,
         daily: first ? total / (today.day - first.calendar.day + 1) : 0,
         weekly: first ? total / (today.week - first.calendar.week + 1) : 0,
         monthly: first ? total / (today.month - first.calendar.month + 1) : 0
@@ -196,7 +198,9 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const monthlyBans = getPerformance(statistics.thisMonth, statistics.lastMonth);
     const monthlyAverage = getAveragePerformance(statistics.thisMonth, statistics.lastMonth, 'month');
     const periodEnds = getAveragePeriodEnds(now);
-    const formatChange = result => result.change === null ? '' : ` (${result.change > 0 ? '+' : ''}${result.change.toFixed(2)}%)`;
+    const formatCount = value => Math.round(value).toLocaleString('en-US');
+    const formatChange = result => result.change === null ? '' : ` (${result.change > 0 ? '+' : ''}${result.change.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)`;
+    const startNote = now.getTime() < ALL_TIME_START ? ` (<t:${ALL_TIME_START / 1000}:R>)` : '';
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
         year: 'numeric',
@@ -206,22 +210,23 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
         .setColor(0x36393f)
         .setTitle(`Mod Performance — ${monthLabel}`)
         .setDescription([
-            `Bans this month: **${statistics.thisMonth}**`,
-            `Bans last month: **${statistics.lastMonth}**`,
-            `Bans all mods (this month): **${statistics.allMods}**`,
+            `Bans this month: **${formatCount(statistics.thisMonth)}**`,
+            `Bans last month: **${formatCount(statistics.lastMonth)}**`,
+            `Bans all mods (this month): **${formatCount(statistics.allMods)}**`,
+            `Bans All Time: **${formatCount(statistics.allTime)}**${startNote}`,
             '',
-            `Average daily bans: **${statistics.daily.toFixed(0)}** · next period <t:${periodEnds.daily}:R>`,
-            `Average weekly bans: **${statistics.weekly.toFixed(0)}** · next period <t:${periodEnds.weekly}:R>`,
-            `Average monthly bans: **${statistics.monthly.toFixed(0)}** · next period <t:${periodEnds.monthly}:R>`,
+            `Average daily bans: **${formatCount(statistics.daily)}** · next period <t:${periodEnds.daily}:R>`,
+            `Average weekly bans: **${formatCount(statistics.weekly)}** · next period <t:${periodEnds.weekly}:R>`,
+            `Average monthly bans: **${formatCount(statistics.monthly)}** · next period <t:${periodEnds.monthly}:R>`,
             '',
-            `**Weekly Bans:** \`${weeklyBans.label}\`${formatChange(weeklyBans)} — \`${statistics.lastWeek}\` -> \`${statistics.thisWeek}\``,
+            `**Weekly Bans:** \`${weeklyBans.label}\`${formatChange(weeklyBans)} — \`${formatCount(statistics.lastWeek)}\` -> \`${formatCount(statistics.thisWeek)}\``,
             '-# Last Week vs This Week',
-            `**Weekly Average:** \`${weeklyAverage.label}\`${formatChange(weeklyAverage)} — \`${statistics.lastWeek}\` -> \`${statistics.thisWeek}\``,
+            `**Weekly Average:** \`${weeklyAverage.label}\`${formatChange(weeklyAverage)} — \`${formatCount(statistics.lastWeek)}\` -> \`${formatCount(statistics.thisWeek)}\``,
             '-# Last Week vs This Week',
             '',
-            `**Monthly Bans:** \`${monthlyBans.label}\`${formatChange(monthlyBans)} — \`${statistics.lastMonth}\` -> \`${statistics.thisMonth}\``,
+            `**Monthly Bans:** \`${monthlyBans.label}\`${formatChange(monthlyBans)} — \`${formatCount(statistics.lastMonth)}\` -> \`${formatCount(statistics.thisMonth)}\``,
             '-# Last Month vs This Month',
-            `**Monthly Average:** \`${monthlyAverage.label}\`${formatChange(monthlyAverage)} — \`${statistics.lastMonth}\` -> \`${statistics.thisMonth}\``,
+            `**Monthly Average:** \`${monthlyAverage.label}\`${formatChange(monthlyAverage)} — \`${formatCount(statistics.lastMonth)}\` -> \`${formatCount(statistics.thisMonth)}\``,
             '-# Last Month vs This Month'
         ].join('\n'));
 }
@@ -256,7 +261,7 @@ module.exports = {
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId('quota_quests')
-                            .setLabel('Quests')
+                            .setLabel('Goals')
                             .setStyle(ButtonStyle.Secondary)
                     )
             )
@@ -335,6 +340,7 @@ module.exports = {
         return true;
     },
     getQuotaStatistics,
+    buildQuotaEmbed,
     getAveragePeriodEnds,
     getPerformance,
     getAveragePerformance

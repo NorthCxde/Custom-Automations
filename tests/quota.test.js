@@ -43,12 +43,14 @@ test('/performance displays the requested statistics privately and retains both 
     assert.match(container.components[0].content, /^## Mod Performance — /);
     const section = container.components[1];
     assert.equal(section.type, ComponentType.Section);
-    assert.equal(section.components[0].content, [
+    const totals = section.components[0].content.split('\n');
+    assert.deepEqual(totals.slice(0, 4), [
         '### <:ban:1356003566925512934> Ban Totals',
         'Bans this month: **0**',
         'Bans last month: **0**',
         'Bans all mods (this month): **0**'
-    ].join('\n'));
+    ]);
+    assert.match(totals[4], /^Bans All Time: \*\*0\*\*(?: \(<t:\d+:R>\))?$/);
     assert.deepEqual(container.components[2], { type: ComponentType.Separator, divider: false, spacing: SeparatorSpacingSize.Large });
     const averageLines = container.components[3].components[0].content.split('\n');
     assert.equal(averageLines[0], '### 📊 Averages');
@@ -60,7 +62,7 @@ test('/performance displays the requested statistics privately and retains both 
         '### <:performance:1356003575758589972> Mod Performance\n**Weekly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n\n**Monthly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Monthly Average:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month');
     assert.doesNotMatch(JSON.stringify(container), /Moderator Points/);
     assert.equal(section.accessory.custom_id, 'quota_quests');
-    assert.equal(section.accessory.label, 'Quests');
+    assert.equal(section.accessory.label, 'Goals');
     assert.equal(container.components[3].accessory.custom_id, 'quota_recent_bans');
     const monthName = new Date().toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' });
     assert.equal(container.components[3].accessory.label, `${monthName} Bans`);
@@ -223,7 +225,7 @@ test('quota uses Eastern calendar periods, unique monthly bans, and no overrides
     const before = structuredClone(logs);
     const result = quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-04T06:00:00Z'));
     assert.deepEqual(result, {
-        thisWeek: 0, lastWeek: 4, thisMonth: 2, lastMonth: 2, allMods: 3,
+        thisWeek: 0, lastWeek: 4, thisMonth: 2, lastMonth: 2, allMods: 3, allTime: 2,
         daily: 4 / 8, weekly: 4 / 2, monthly: 4 / 2
     });
     assert.deepEqual(logs, before);
@@ -243,8 +245,27 @@ test('quota averages include inactive periods and zero-bans moderators', () => {
     assert.equal(result.monthly, 1 / 2);
     assert.equal(result.lastMonth, 1);
     assert.deepEqual(quota.getQuotaStatistics(client, logs, otherId, now), {
-        thisWeek: 0, lastWeek: 0, thisMonth: 0, lastMonth: 0, allMods: 0, daily: 0, weekly: 0, monthly: 0
+        thisWeek: 0, lastWeek: 0, thisMonth: 0, lastMonth: 0, allMods: 0, allTime: 0, daily: 0, weekly: 0, monthly: 0
     });
+});
+
+test('all-time bans start at January 2027 Eastern and keep counting in later years', () => {
+    const client = fixture({ [moderatorId]: 999 });
+    const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
+    const logs = [
+        { ...base, userId: 'old', timestamp: '2027-01-01T04:59:59Z' },
+        { ...base, userId: 'first', timestamp: '2027-01-01T05:00:00Z' },
+        { ...base, userId: 'first', timestamp: '2027-01-02T05:00:00Z' },
+        { ...base, userId: 'first', timestamp: '2027-02-01T05:00:00Z' },
+        { ...base, userId: 'other', moderatorId: otherId, timestamp: '2027-01-01T05:00:00Z' },
+        { ...base, userId: 'later', timestamp: '2028-01-01T05:00:00Z' }
+    ];
+    const description = now => quota.buildQuotaEmbed(client, guildId, { id: moderatorId }, logs, new Date(now)).toJSON().description;
+    assert.match(description('2027-01-01T04:59:59Z'), /Bans All Time: \*\*0\*\* \(<t:1798779600:R>\)/);
+    assert.match(description('2027-01-01T05:00:00Z'), /Bans All Time: \*\*1\*\*(?:\n|$)/);
+    assert.doesNotMatch(description('2027-01-01T05:00:00Z'), /Bans All Time: \*\*1\*\* \(/);
+    assert.equal(quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-02-02T05:00:00Z')).allTime, 2);
+    assert.equal(quota.getQuotaStatistics(client, logs, moderatorId, new Date('2028-01-02T05:00:00Z')).allTime, 3);
 });
 
 test('weekly performance counts the Eastern Monday-to-Sunday week across months', () => {
@@ -282,6 +303,27 @@ test('/performance renders recorded bans rather than manual overrides', async ()
     assert.match(sections[3].components[0].content, /Average monthly bans: \*\*1\*\*/);
     assert.match(sections[5].content, /\*\*Weekly Average:\*\* `No previous-week comparison` — `0` -> `1`/);
     assert.match(sections[5].content, /\*\*Monthly Average:\*\* `No previous-month comparison` — `0` -> `1`/);
+});
+
+test('/performance adds thousands separators to counts, averages, and percentages', async () => {
+    const client = fixture({});
+    const now = new Date();
+    const { year, month } = stats.getMonthRange(now);
+    const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
+    for (let index = 0; index < 2247; index++) {
+        client.logs.push({ ...base, userId: `current${index}`, timestamp: now.toISOString() });
+    }
+    client.logs.push({ ...base, userId: 'previous', timestamp: new Date(Date.UTC(year, month - 1, 15, 12)).toISOString() });
+    let response;
+    await quota.executeInteraction({
+        client,
+        interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
+    });
+    const sections = response.components[0].toJSON().components;
+    assert.match(sections[1].components[0].content, /Bans this month: \*\*2,247\*\*/);
+    assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*2,247\*\*/);
+    assert.match(sections[3].components[0].content, /Average monthly bans: \*\*1,124\*\*/);
+    assert.match(sections[5].content, /\*\*Monthly Bans:\*\* `Perfect Performance` \(\+224,600\.00%\) — `1` -> `2,247`/);
 });
 
 test('/adminperformance privately shows the selected moderator and their paginated bans', async () => {
