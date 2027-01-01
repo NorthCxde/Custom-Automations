@@ -140,6 +140,9 @@ test('confirmation sends only once to still-pending threads with restricted ment
     await command.handleModalSubmit({ client: f.client, interaction: modal });
     assert.equal(f.sent.length, 0);
     assert.match(modal.updates[0].content, /2.*unresolved.*No one will be pinged/);
+    assert.equal(modal.updates[0].embeds[0].toJSON().description, 'Please update your appeal. @everyone');
+    assert.equal(modal.updates[0].embeds[1].toJSON().description, `<#${second.id}>\n<#${first.id}>`);
+    assert.deepEqual(modal.updates[0].allowedMentions, { parse: [] });
     f.logs[1].embeds[0].fields[0].value = 'Resolved';
     const confirm = f.interaction({ customId: `appealnotification_confirm:${modal.id}` });
     await command.handleButton({ client: f.client, interaction: confirm });
@@ -152,6 +155,24 @@ test('confirmation sends only once to still-pending threads with restricted ment
     await command.handleButton({ client: f.client, interaction: confirm });
     assert.equal(f.sent.length, 1);
     assert.match(confirm.updates[2].content, /expired/);
+});
+
+test('a channel list too long for the confirmation cannot be sent', async () => {
+    const f = fixture();
+    for (let i = 0; i < 190; i++) {
+        const thread = f.addThread(String(200000000000000000n + BigInt(i)));
+        f.logs.push(log(String(300000000000000000n + BigInt(i)), thread.id));
+    }
+    const modal = f.interaction({
+        customId: `appealnotification_modal:${ADMIN}`,
+        fields: { getTextInputValue: () => 'Update' }
+    });
+    await command.handleModalSubmit({ client: f.client, interaction: modal });
+    assert.match(modal.updates[0], /Too many eligible appeals.*Nothing was sent/);
+    const confirm = f.interaction({ customId: `appealnotification_confirm:${modal.id}` });
+    await command.handleButton({ client: f.client, interaction: confirm });
+    assert.match(confirm.updates[0].content, /expired/);
+    assert.equal(f.sent.length, 0);
 });
 
 test('cancel and unauthorized actions do not send, and all mentions are blocked', async () => {

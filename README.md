@@ -19,7 +19,7 @@ The bot will read `DISCORD_TOKEN` first and fall back to `config.json` only if t
 
 ## Appeal notifications
 
-Bot admins can use `/appealnotification` to write a message, review the target count, and confirm or cancel before sending. It scans the bot's appeal-filter log and sends once per pending, open appeal thread; closed or resolved appeals and unlogged appeals are excluded. No one is pinged, including mentions typed in the message. Scan and delivery failures are reported; check bot logs for details. The bot needs access to the log history and appeal threads. Restart or run `/synccommands` to register the command.
+Bot admins can use `/appealnotification` to write a message, review the target count and ticket channels, and confirm or cancel before sending. It scans the bot's appeal-filter log and sends once per pending, open appeal thread; closed or resolved appeals and unlogged appeals are excluded. If the full channel list cannot fit in the confirmation, nothing is sent. No one is pinged, including mentions typed in the message. Scan and delivery failures are reported; check bot logs for details. The bot needs access to the log history and appeal threads. Restart or run `/synccommands` to register the command.
 
 ## Content channel
 

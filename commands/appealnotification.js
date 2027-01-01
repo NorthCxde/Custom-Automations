@@ -113,6 +113,10 @@ module.exports = {
         }
         const skipped = result.failures.length ? `\nCould not inspect ${result.failures.length} appeal(s): ${result.failures.slice(0, 20).join(', ')}${result.failures.length > 20 ? ' (see bot logs for all)' : ''}.` : '';
         if (!result.targets.length) return interaction.editReply(`No eligible unresolved filtered appeals found.${skipped}`);
+        const channels = result.targets.map(target => `<#${target.threadId}>`).join('\n');
+        if (channels.length > 4000) {
+            return interaction.editReply(`Too many eligible appeals to list in the confirmation. Nothing was sent.${skipped}`);
+        }
         for (const [id, draft] of drafts) if (draft.expiresAt <= Date.now()) drafts.delete(id);
         drafts.set(interaction.id, {
             owner, guildId: interaction.guildId, message, targets: result.targets,
@@ -124,7 +128,10 @@ module.exports = {
         );
         return interaction.editReply({
             content: `Send to **${result.targets.length}** unresolved filtered appeal(s)? No one will be pinged.${skipped}`,
-            embeds: [new EmbedBuilder().setTitle('Notification preview').setDescription(message)],
+            embeds: [
+                new EmbedBuilder().setTitle('Notification preview').setDescription(message),
+                new EmbedBuilder().setTitle('Ticket channels').setDescription(channels)
+            ],
             components: [row], allowedMentions: { parse: [] }
         });
     },
