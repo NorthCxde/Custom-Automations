@@ -115,7 +115,24 @@ test('/performance compares this week with the unrounded all-time weekly average
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
     const content = response.components[0].toJSON().components[3].content;
-    assert.match(content, /\*\*Weekly Average:\*\* `Better Performance` \(\+50\.00%\) — `2` this week vs `1` weekly average \(rounded\)/);
+    assert.match(content, /\*\*Weekly Average:\*\* `Increased Performance` \(\+50\.00%\) — `2` this week vs `1` weekly average \(rounded\)/);
+});
+
+test('weekly performance uses its own continuous rating thresholds', () => {
+    for (const [current, expected] of [
+        [0, 'No Performance'],
+        [0.01, 'Decreased Performance'], [1, 'Decreased Performance'], [90, 'Decreased Performance'],
+        [90.5, 'Slightly Decreased Performance'], [99.99, 'Slightly Decreased Performance'],
+        [100, 'Neutral Performance'],
+        [100.01, 'Slight Increased Performance'], [109.5, 'Slight Increased Performance'],
+        [110, 'Increased Performance'], [199.5, 'Increased Performance'],
+        [200, 'Great Performance'], [300, 'Great Performance']
+    ]) {
+        assert.equal(quota.getWeeklyPerformance(current, 100).label, expected, `current=${current}`);
+    }
+    assert.deepEqual(quota.getWeeklyPerformance(0, 0), { label: 'Neutral Performance', change: null });
+    assert.deepEqual(quota.getWeeklyPerformance(1, 0), { label: 'No weekly average comparison', change: null });
+    assert.equal(quota.getWeeklyPerformance(1, 100000).label, 'Decreased Performance');
 });
 
 test('performance tiers cover requested thresholds, gaps, and zero baselines', () => {

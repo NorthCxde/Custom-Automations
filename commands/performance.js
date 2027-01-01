@@ -47,6 +47,23 @@ function getPerformance(current, previous) {
     return { label: best[2], change };
 }
 
+function getWeeklyPerformance(current, average) {
+    if (average === 0) {
+        return { label: current === 0 ? 'Neutral Performance' : 'No weekly average comparison', change: null };
+    }
+    const rawChange = ((current - average) / average) * 100;
+    const change = Math.round(rawChange * 100) / 100;
+    let label;
+    if (current === 0) label = 'No Performance';
+    else if (rawChange <= -10) label = 'Decreased Performance';
+    else if (rawChange < 0) label = 'Slightly Decreased Performance';
+    else if (rawChange === 0) label = 'Neutral Performance';
+    else if (rawChange < 10) label = 'Slight Increased Performance';
+    else if (rawChange < 100) label = 'Increased Performance';
+    else label = 'Great Performance';
+    return { label, change };
+}
+
 function calendarParts(timestamp) {
     const parts = Object.fromEntries(EASTERN_DATE.formatToParts(new Date(timestamp))
         .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
@@ -163,7 +180,7 @@ async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month
 function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const statistics = getQuotaStatistics(client, logs, user.id, now);
     const performance = getPerformance(statistics.thisMonth, statistics.lastMonth);
-    const averagePerformance = getPerformance(statistics.thisWeek, statistics.weekly);
+    const averagePerformance = getWeeklyPerformance(statistics.thisWeek, statistics.weekly);
     const formatChange = result => result.change === null ? '' : ` (${result.change > 0 ? '+' : ''}${result.change.toFixed(2)}%)`;
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
@@ -294,5 +311,6 @@ module.exports = {
         return true;
     },
     getQuotaStatistics,
-    getPerformance
+    getPerformance,
+    getWeeklyPerformance
 };
