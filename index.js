@@ -90,6 +90,7 @@ const HQ_PERMS_LOG_CHANNEL_ID_DEFAULT = '1517292575239704907';
 const HQ_GLOBAL_LOG_CHANNEL_ID_DEFAULT = '1517325234712219718';
 const BOOT_MARKER = 'trello-perms-sync-v3';
 const ADMIN_ONLY_COMMAND_NAMES = new Set([
+    'adminperformance',
     'appealnotification',
     'perms',
     'logs',
@@ -5999,7 +6000,9 @@ client.on('interactionCreate', async (interaction) => {
             return handleForumRevoke(client, interaction);
         }
         if (interaction.customId === 'quota_quests' || interaction.customId === 'quota_recent_bans'
-            || interaction.customId.startsWith('quota_bans_page:')) {
+            || interaction.customId.startsWith('quota_bans_page:')
+            || interaction.customId.startsWith('quota_admin_bans:')
+            || interaction.customId.startsWith('quota_admin_page:')) {
             const quotaCommand = client.slashCommands.get('performance');
             if (quotaCommand && typeof quotaCommand.handleButton === 'function') {
                 const handled = await quotaCommand.handleButton({ client, interaction });

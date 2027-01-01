@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const stats = require('../commands/stats');
 const quota = require('../commands/performance');
+const adminPerformance = require('../commands/adminperformance');
 const { buildSummaryEmbed } = require('../commands/summary');
 const { ComponentType, MessageFlags } = require('discord.js');
 
@@ -212,6 +213,83 @@ test('/performance renders recorded bans rather than manual overrides', async ()
     assert.doesNotMatch(sections[1].components[0].content, /Total bans all time/);
     assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*1\*\*/);
     assert.match(sections[2].components[0].content, /Average monthly bans: \*\*1\*\*/);
+});
+
+test('/adminperformance privately shows the selected moderator and their paginated bans', async () => {
+    const client = fixture({});
+    client.hardcodedAdmins = new Set([otherId]);
+    const base = { moderatorId, source: 'trello_blacklist', action: 'ban', blacklistType: 'Blacklist', timestamp: new Date().toISOString() };
+    for (let index = 0; index < 23; index++) {
+        client.logs.push({ ...base, userId: String(1000 + index), userTag: `Player${index}` });
+    }
+    client.logs.push({ ...base, moderatorId: otherId, userId: '9000', userTag: 'AdminPlayer' });
+    let panel;
+    await adminPerformance.executeInteraction({
+        client,
+        interaction: {
+            guild: { id: guildId }, user: { id: otherId },
+            options: { getUser: (name, required) => {
+                assert.equal(name, 'moderator');
+                assert.equal(required, true);
+                return { id: moderatorId };
+            } },
+            reply: async payload => { panel = payload; }
+        }
+    });
+    assert.equal(adminPerformance.data.toJSON().name, 'adminperformance');
+    assert.equal(panel.flags, MessageFlags.Ephemeral | MessageFlags.IsComponentsV2);
+    const sections = panel.components[0].toJSON().components;
+    assert.match(sections[0].content, new RegExp(`<@${moderatorId}>`));
+    assert.match(sections[1].components[0].content, /Bans this month: \*\*23\*\*/);
+    assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*24\*\*/);
+    const customId = sections[2].accessory.custom_id;
+    assert.equal(customId, `quota_admin_bans:${otherId}:${moderatorId}`);
+    let first;
+    await quota.handleButton({ client, interaction: {
+        customId, guildId, user: { id: otherId },
+        deferReply: async payload => { assert.equal(payload.flags, MessageFlags.Ephemeral); },
+        editReply: async payload => { first = payload; }
+    } });
+    assert.match(first.embeds[0].toJSON().footer.text, /Page 1\/2 · Logged bans: 23/);
+    assert.doesNotMatch(first.embeds[0].toJSON().description, /AdminPlayer/);
+    const nextId = first.components[0].toJSON().components[1].custom_id;
+    let next;
+    await quota.handleButton({ client, interaction: {
+        customId: nextId, guildId, user: { id: otherId },
+        deferUpdate: async () => {},
+        editReply: async payload => { next = payload; }
+    } });
+    assert.match(next.embeds[0].toJSON().footer.text, /Page 2\/2 · Logged bans: 23/);
+    assert.equal(next.embeds[0].toJSON().description.split('\n').length, 3);
+
+    for (const [userId, id] of [[traineeId, customId], [traineeId, nextId]]) {
+        let denied;
+        await quota.handleButton({ client, interaction: {
+            customId: id, guildId, user: { id: userId },
+            reply: async payload => { denied = payload; }
+        } });
+        assert.match(denied.content, /unavailable/);
+        assert.equal(denied.flags, MessageFlags.Ephemeral);
+    }
+    client.hardcodedAdmins.delete(otherId);
+    let denied;
+    await quota.handleButton({ client, interaction: {
+        customId: nextId, guildId, user: { id: otherId },
+        reply: async payload => { denied = payload; }
+    } });
+    assert.match(denied.content, /unavailable/);
+});
+
+test('/adminperformance rejects non-admins before accessing a moderator', async () => {
+    const client = fixture({});
+    client.hardcodedAdmins = new Set([otherId]);
+    let response;
+    await adminPerformance.executeInteraction({ client, interaction: {
+        guild: { id: guildId }, user: { id: moderatorId },
+        reply: async payload => { response = payload; }
+    } });
+    assert.match(response.content, /Only bot admins/);
+    assert.equal(response.flags, MessageFlags.Ephemeral);
 });
 
 test('Recent Bans privately shows only the users logged Trello bans this Eastern month with pagination', async () => {
