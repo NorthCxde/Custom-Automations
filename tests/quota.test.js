@@ -55,7 +55,7 @@ test('/modpanel displays the requested statistics privately and retains both but
         'Average monthly bans: **0.00**'
     ].join('\n'));
     assert.equal(container.components[3].content,
-        '### <:performance:1356003575758589972> Performance\n**Balanced** — 0 this month vs 0 last month');
+        '### <:performance:1356003575758589972> Performance\n**Neutral Performance** — 0 this month vs 0 last month');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -74,7 +74,7 @@ test('/modpanel compares current bans with the entire previous month', async () 
     const { year, month } = stats.getMonthRange(now);
     const previous = new Date(Date.UTC(year, month - 1, 15, 12)).toISOString();
     for (const [current, previousCount, expected] of [
-        [0, 1, 'Underperforming'], [2, 1, 'Performing Better'], [1, 1, 'Balanced']
+        [0, 1, 'At Risk'], [2, 1, 'Spectacular Performance'], [1, 1, 'Neutral Performance']
     ]) {
         const client = fixture({});
         const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
@@ -90,8 +90,31 @@ test('/modpanel compares current bans with the entire previous month', async () 
             interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async value => { payload = value; } }
         });
         const performance = payload.components[0].toJSON().components[3].content;
-        assert.ok(performance.includes(`**${expected}** — ${current} this month vs ${previousCount} last month`));
+        assert.ok(performance.includes(`**${expected}**`));
+        assert.ok(performance.includes(`${current} this month vs ${previousCount} last month`));
     }
+});
+
+test('performance tiers cover requested thresholds, gaps, and zero baselines', () => {
+    for (const [current, expected] of [
+        [0, 'At Risk'], [10, 'At Risk'], [20, 'Heavily Underperforming'],
+        [30, 'Highly Underperforming'], [40, 'Underperforming'],
+        [50, 'Slightly Underperforming'], [60, 'Slightly Underperforming'],
+        [70, 'Decent Performance'], [80, 'Decent Performance'], [81, 'Neutral Performance'],
+        [100, 'Neutral Performance'], [101, 'Better Performance'], [119, 'Better Performance'],
+        [120, 'Good Performance'], [140, 'Good Performance'], [150, 'Great Performance'],
+        [160, 'Great Performance'], [170, 'Amazing Performance'], [180, 'Amazing Performance'],
+        [190, 'Spectacular Performance'], [240, 'Spectacular Performance'],
+        [250, 'Perfect Performance'], [350, 'Perfect Performance'], [500, 'Perfect Performance'],
+        [65, 'Decent Performance'], [64, 'Slightly Underperforming'],
+        [145, 'Good Performance'], [146, 'Great Performance'],
+        [245, 'Spectacular Performance'], [246, 'Perfect Performance']
+    ]) {
+        assert.equal(quota.getPerformance(current, 100).label, expected, `current=${current}`);
+    }
+    assert.deepEqual(quota.getPerformance(0, 0), { label: 'Neutral Performance', change: null });
+    assert.deepEqual(quota.getPerformance(1, 0), { label: 'No previous-month comparison', change: null });
+    assert.deepEqual(quota.getPerformance(1, 3), { label: 'Highly Underperforming', change: -66.67 });
 });
 
 test('quota uses Eastern calendar periods, unique monthly bans, and no overrides', () => {

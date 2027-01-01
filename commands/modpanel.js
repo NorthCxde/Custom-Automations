@@ -10,6 +10,44 @@ const EASTERN_DATE = new Intl.DateTimeFormat('en-US', {
 });
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const DECREASE_TIERS = [
+    [0, 19, 'Neutral Performance'],
+    [20, 30, 'Decent Performance'],
+    [40, 50, 'Slightly Underperforming'],
+    [60, 60, 'Underperforming'],
+    [70, 70, 'Highly Underperforming'],
+    [80, 80, 'Heavily Underperforming'],
+    [90, 100, 'At Risk']
+];
+const INCREASE_TIERS = [
+    [0, 0, 'Neutral Performance'],
+    [1, 19, 'Better Performance'],
+    [20, 40, 'Good Performance'],
+    [50, 60, 'Great Performance'],
+    [70, 80, 'Amazing Performance'],
+    [90, 140, 'Spectacular Performance'],
+    [150, Infinity, 'Perfect Performance']
+];
+
+function getPerformance(current, previous) {
+    if (previous === 0) {
+        return { label: current === 0 ? 'Neutral Performance' : 'No previous-month comparison', change: null };
+    }
+    const change = Math.round(((current - previous) / previous) * 10000) / 100;
+    const amount = Math.abs(change);
+    const tiers = change < 0 ? DECREASE_TIERS : INCREASE_TIERS;
+    let best = tiers[0];
+    let bestDistance = Infinity;
+    for (const tier of tiers) {
+        const distance = Math.max(tier[0] - amount, amount - tier[1], 0);
+        if (distance < bestDistance) {
+            best = tier;
+            bestDistance = distance;
+        }
+    }
+    return { label: best[2], change };
+}
+
 function calendarParts(timestamp) {
     const parts = Object.fromEntries(EASTERN_DATE.formatToParts(new Date(timestamp))
         .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
@@ -121,9 +159,8 @@ async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month
 
 function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const statistics = getQuotaStatistics(client, logs, user.id, now);
-    const performance = statistics.thisMonth < statistics.lastMonth
-        ? 'Underperforming'
-        : statistics.thisMonth > statistics.lastMonth ? 'Performing Better' : 'Balanced';
+    const performance = getPerformance(statistics.thisMonth, statistics.lastMonth);
+    const change = performance.change === null ? '' : ` (${performance.change > 0 ? '+' : ''}${performance.change.toFixed(2)}%)`;
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
         year: 'numeric',
@@ -141,7 +178,7 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
             `Average weekly bans: **${statistics.weekly.toFixed(2)}**`,
             `Average monthly bans: **${statistics.monthly.toFixed(2)}**`,
             '',
-            `**${performance}** — ${statistics.thisMonth} this month vs ${statistics.lastMonth} last month`
+            `**${performance.label}**${change} — ${statistics.thisMonth} this month vs ${statistics.lastMonth} last month`
         ].join('\n'));
 }
 
@@ -223,5 +260,6 @@ module.exports = {
         await interaction.editReply(await buildMonthlyBansPayload(client, interaction.guildId, moderatorId, year, month, page));
         return true;
     },
-    getQuotaStatistics
+    getQuotaStatistics,
+    getPerformance
 };
