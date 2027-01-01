@@ -78,20 +78,26 @@ function fixture() {
     return { client, guild, logs, threads, sent, addThread, interaction };
 }
 
-test('only admins can open the message modal and the required ping choice is preserved', async () => {
+test('only admins can open the message modal without a ping option', async () => {
     const f = fixture();
     const nonAdmin = f.interaction({ user: { id: 'outsider' } });
     await command.executeInteraction({ client: f.client, interaction: nonAdmin });
     assert.match(nonAdmin.updates[0].content, /Only bot admins/);
     let displayed;
     const admin = f.interaction({
-        options: { getBoolean: () => true },
         showModal: async modal => { displayed = modal.toJSON(); }
     });
     await command.executeInteraction({ client: f.client, interaction: admin });
-    assert.equal(displayed.custom_id, `appealnotification_modal:${ADMIN}:1`);
-    const option = command.data.toJSON().options.find(item => item.name === 'ping');
-    assert.equal(option.required, true);
+    assert.equal(displayed.custom_id, `appealnotification_modal:${ADMIN}`);
+    assert.equal((command.data.toJSON().options || []).length, 0);
+});
+
+test('old ping-enabled forms cannot send a notification', async () => {
+    const f = fixture();
+    const modal = f.interaction({ customId: `appealnotification_modal:${ADMIN}:1` });
+    await command.handleModalSubmit({ client: f.client, interaction: modal });
+    assert.match(modal.updates[0].content, /invalid/);
+    assert.equal(f.sent.length, 0);
 });
 
 test('paginates filtered logs, deduplicates threads and excludes resolved, closed or foreign logs', async () => {
@@ -105,39 +111,21 @@ test('paginates filtered logs, deduplicates threads and excludes resolved, close
         log('300000000000000005', resolved, 'Resolved'),
         log('300000000000000006', '200000000000000004', 'Pending', 'another-bot'));
     for (let i = 0; i < 105; i++) f.logs.push({ id: String(400000000000000000n + BigInt(i)), author: { id: BOT }, embeds: [] });
-    const result = await command.findTargets(f.client, f.guild, true);
+    const result = await command.findTargets(f.client, f.guild);
     assert.deepEqual(result.failures, []);
     assert.equal(result.targets.length, 1);
     assert.equal(result.targets[0].threadId, open);
-    assert.equal(result.targets[0].openerId, OPENER);
     assert.equal(result.targets[0].logIds.length, 2);
 });
 
-test('ping requires an identifiable opener and searches older message pages', async () => {
+test('appeals without an identifiable opener can receive a message', async () => {
     const f = fixture();
-    const thread = f.addThread('200000000000000001');
-    const messages = Array.from({ length: 105 }, (_, index) => ({
-        id: String(200000000000000000n + BigInt(index)), type: 0
-    }));
-    messages.push({
-        id: '100000000000000100', type: MessageType.RecipientAdd,
-        author: { id: TICKET_BOT }, createdTimestamp: 1,
-        mentions: { users: new Collection([[OPENER, { id: OPENER }]]) }
-    });
-    thread.messages = manager(messages);
-    assert.equal(await command.findOpener(thread), OPENER);
     const missing = f.addThread('200000000000000002', { opener: null });
+    missing.messages.fetch = async () => { throw new Error('Thread history should not be read'); };
     f.logs.push(log('300000000000000001', missing.id));
-    const originalError = console.error;
-    console.error = () => {};
-    try {
-        const result = await command.findTargets(f.client, f.guild, true);
-        assert.deepEqual(result.targets, []);
-        assert.deepEqual(result.failures, [missing.id]);
-        assert.equal((await command.findTargets(f.client, f.guild, false)).targets.length, 1);
-    } finally {
-        console.error = originalError;
-    }
+    const result = await command.findTargets(f.client, f.guild);
+    assert.equal(result.targets.length, 1);
+    assert.deepEqual(result.failures, []);
 });
 
 test('confirmation sends only once to still-pending threads with restricted mentions', async () => {
@@ -146,19 +134,19 @@ test('confirmation sends only once to still-pending threads with restricted ment
     const second = f.addThread('200000000000000002');
     f.logs.push(log('300000000000000001', first.id), log('300000000000000002', second.id));
     const modal = f.interaction({
-        customId: `appealnotification_modal:${ADMIN}:1`,
+        customId: `appealnotification_modal:${ADMIN}`,
         fields: { getTextInputValue: () => 'Please update your appeal. @everyone' }
     });
     await command.handleModalSubmit({ client: f.client, interaction: modal });
     assert.equal(f.sent.length, 0);
-    assert.match(modal.updates[0].content, /2.*unresolved/);
+    assert.match(modal.updates[0].content, /2.*unresolved.*No one will be pinged/);
     f.logs[1].embeds[0].fields[0].value = 'Resolved';
     const confirm = f.interaction({ customId: `appealnotification_confirm:${modal.id}` });
     await command.handleButton({ client: f.client, interaction: confirm });
     assert.equal(f.sent.length, 1);
     assert.deepEqual(f.sent[0], {
         id: first.id,
-        payload: { content: `<@${OPENER}>\nPlease update your appeal. @everyone`, allowedMentions: { parse: [], users: [OPENER] } }
+        payload: { content: 'Please update your appeal. @everyone', allowedMentions: { parse: [] } }
     });
     assert.match(confirm.updates[1], /Sent: 1.*Skipped.*: 1/);
     await command.handleButton({ client: f.client, interaction: confirm });
@@ -166,13 +154,13 @@ test('confirmation sends only once to still-pending threads with restricted ment
     assert.match(confirm.updates[2].content, /expired/);
 });
 
-test('cancel and unauthorized actions do not send, and no-ping blocks all mentions', async () => {
+test('cancel and unauthorized actions do not send, and all mentions are blocked', async () => {
     const f = fixture();
     const thread = f.addThread('200000000000000001', { opener: null });
     f.logs.push(log('300000000000000001', thread.id));
     const modal = f.interaction({
-        customId: `appealnotification_modal:${ADMIN}:0`,
-        fields: { getTextInputValue: () => 'Hello <@123> @everyone' }
+        customId: `appealnotification_modal:${ADMIN}`,
+        fields: { getTextInputValue: () => 'Hello <@123> <@&456> @everyone' }
     });
     await command.handleModalSubmit({ client: f.client, interaction: modal });
     const outsider = f.interaction({ user: { id: 'outsider' }, customId: `appealnotification_confirm:${modal.id}` });
@@ -181,10 +169,12 @@ test('cancel and unauthorized actions do not send, and no-ping blocks all mentio
     const cancel = f.interaction({ customId: `appealnotification_cancel:${modal.id}` });
     await command.handleButton({ client: f.client, interaction: cancel });
     assert.equal(f.sent.length, 0);
-    const next = f.interaction({ customId: `appealnotification_modal:${ADMIN}:0`, fields: modal.fields });
+    const next = f.interaction({ customId: `appealnotification_modal:${ADMIN}`, fields: modal.fields });
     await command.handleModalSubmit({ client: f.client, interaction: next });
     await command.handleButton({ client: f.client, interaction: f.interaction({ customId: `appealnotification_confirm:${next.id}` }) });
-    assert.deepEqual(f.sent[0].payload.allowedMentions, { parse: [], users: [] });
+    assert.deepEqual(f.sent[0].payload, {
+        content: 'Hello <@123> <@&456> @everyone', allowedMentions: { parse: [] }
+    });
 });
 
 test('reports delivery failures and skips threads closed after confirmation', async () => {
@@ -194,7 +184,7 @@ test('reports delivery failures and skips threads closed after confirmation', as
     failed.send = async () => { throw new Error('Missing send permission'); };
     f.logs.push(log('300000000000000001', failed.id), log('300000000000000002', closed.id));
     const modal = f.interaction({
-        customId: `appealnotification_modal:${ADMIN}:0`,
+        customId: `appealnotification_modal:${ADMIN}`,
         fields: { getTextInputValue: () => 'Update' }
     });
     await command.handleModalSubmit({ client: f.client, interaction: modal });
@@ -216,7 +206,7 @@ test('log scan failures abort before confirmation or delivery', async () => {
     const f = fixture();
     f.client.channels.fetch = async () => { throw new Error('Missing access'); };
     const modal = f.interaction({
-        customId: `appealnotification_modal:${ADMIN}:0`,
+        customId: `appealnotification_modal:${ADMIN}`,
         fields: { getTextInputValue: () => 'Update' }
     });
     const originalError = console.error;

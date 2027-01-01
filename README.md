@@ -17,6 +17,10 @@ The bot will read `DISCORD_TOKEN` first and fall back to `config.json` only if t
 
 `/sections` is a temporary Components V2 demo with three example sections and buttons. Each button replies privately with the selected number. It uses the normal moderator command access; restart the bot or use `/synccommands` to register it.
 
+## Appeal notifications
+
+Bot admins can use `/appealnotification` to write a message, review the target count, and confirm or cancel before sending. It scans the bot's appeal-filter log and sends once per pending, open appeal thread; closed or resolved appeals and unlogged appeals are excluded. No one is pinged, including mentions typed in the message. Scan and delivery failures are reported; check bot logs for details. The bot needs access to the log history and appeal threads. Restart or run `/synccommands` to register the command.
+
 ## Content channel
 
 Use `/setcontentchannel` to select the text channel for creator links. HTTP(S) links containing `youtube` or `tiktok` anywhere in the URL (case-insensitive), as well as `youtu.be` links, trigger a fire reaction and the existing creator-role ping. This includes mobile and shortened link variations; plain-text platform names do not trigger it.

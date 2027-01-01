@@ -2,11 +2,9 @@ const {
     SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
     ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, EmbedBuilder
 } = require('discord.js');
-const { findTicketOpenerId } = require('../lib/duplicate-report');
 
 const LOG_CHANNEL_ID = '1553170746539516075';
 const APPEALS_PARENT_ID = '1406849439104106677';
-const TICKET_BOT_ID = '1325579039888511056';
 const DRAFT_TTL = 10 * 60 * 1000;
 const drafts = new Map();
 
@@ -36,15 +34,6 @@ function logEntry(message, botId) {
     return null;
 }
 
-async function findOpener(thread) {
-    let opener = null;
-    await forEachPage(thread.messages, messages => {
-        const found = findTicketOpenerId(new Map(messages.map(message => [message.id, message])), TICKET_BOT_ID);
-        if (found) opener = found;
-    });
-    return opener;
-}
-
 async function getLogChannel(client, guildId) {
     const channel = await client.channels.fetch(LOG_CHANNEL_ID);
     if (!channel || channel.guildId !== guildId || !channel.messages?.fetch) {
@@ -53,7 +42,7 @@ async function getLogChannel(client, guildId) {
     return channel;
 }
 
-async function findTargets(client, guild, ping) {
+async function findTargets(client, guild) {
     const logChannel = await getLogChannel(client, guild.id);
     const entries = new Map();
     await forEachPage(logChannel.messages, messages => {
@@ -76,9 +65,7 @@ async function findTargets(client, guild, ping) {
                 throw new Error('Appeal thread is unavailable or has an unexpected parent.');
             }
             if (thread.archived || thread.locked) continue;
-            const openerId = ping ? await findOpener(thread) : null;
-            if (ping && !openerId) throw new Error('Could not identify the appeal opener.');
-            targets.push({ threadId, logIds: entry.pending, openerId });
+            targets.push({ threadId, logIds: entry.pending });
         } catch (error) {
             console.error(`Appeal notification could not inspect thread ${threadId}:`, error);
             failures.push(threadId);
@@ -94,24 +81,22 @@ function isAdmin(client, interaction) {
 module.exports = {
     name: 'appealnotification',
     data: new SlashCommandBuilder().setName('appealnotification')
-        .setDescription('Notify unresolved filtered appeal threads.')
-        .addBooleanOption(option => option.setName('ping').setDescription('Ping each appeal opener').setRequired(true)),
+        .setDescription('Send a message to unresolved filtered appeal threads.'),
     async executeInteraction({ client, interaction }) {
         if (!isAdmin(client, interaction)) {
             return interaction.reply({ content: 'Only bot admins can use this command in a server.', flags: MessageFlags.Ephemeral });
         }
-        const ping = interaction.options.getBoolean('ping', true);
         const input = new TextInputBuilder().setCustomId('message').setLabel('Message to filtered appeals')
             .setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1900);
-        return interaction.showModal(new ModalBuilder().setCustomId(`appealnotification_modal:${interaction.user.id}:${ping ? '1' : '0'}`)
+        return interaction.showModal(new ModalBuilder().setCustomId(`appealnotification_modal:${interaction.user.id}`)
             .setTitle('Appeal notification').addComponents(new ActionRowBuilder().addComponents(input)));
     },
     async handleModalSubmit({ client, interaction }) {
         if (!isAdmin(client, interaction)) {
             return interaction.reply({ content: 'Only bot admins can use this action in a server.', flags: MessageFlags.Ephemeral });
         }
-        const [, owner, rawPing] = interaction.customId.split(':');
-        if (owner !== interaction.user.id || !['0', '1'].includes(rawPing)) {
+        const [action, owner, extra] = interaction.customId.split(':');
+        if (action !== 'appealnotification_modal' || owner !== interaction.user.id || extra !== undefined) {
             return interaction.reply({ content: 'This notification form is invalid or belongs to another user.', flags: MessageFlags.Ephemeral });
         }
         const message = interaction.fields.getTextInputValue('message').trim();
@@ -121,7 +106,7 @@ module.exports = {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         let result;
         try {
-            result = await findTargets(client, interaction.guild, rawPing === '1');
+            result = await findTargets(client, interaction.guild);
         } catch (error) {
             console.error('Failed to scan appeal notification logs:', error);
             return interaction.editReply('Could not scan the appeals log. Nothing was sent; check the bot logs and channel permissions.');
@@ -138,7 +123,7 @@ module.exports = {
             new ButtonBuilder().setCustomId(`appealnotification_cancel:${interaction.id}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary)
         );
         return interaction.editReply({
-            content: `Send to **${result.targets.length}** unresolved filtered appeal(s)? Ping: **${rawPing === '1' ? 'Yes' : 'No'}**.${skipped}`,
+            content: `Send to **${result.targets.length}** unresolved filtered appeal(s)? No one will be pinged.${skipped}`,
             embeds: [new EmbedBuilder().setTitle('Notification preview').setDescription(message)],
             components: [row], allowedMentions: { parse: [] }
         });
@@ -185,8 +170,8 @@ module.exports = {
                     continue;
                 }
                 await thread.send({
-                    content: target.openerId ? `<@${target.openerId}>\n${draft.message}` : draft.message,
-                    allowedMentions: { parse: [], users: target.openerId ? [target.openerId] : [] }
+                    content: draft.message,
+                    allowedMentions: { parse: [] }
                 });
                 sent++;
             } catch (error) {
@@ -197,6 +182,5 @@ module.exports = {
         return interaction.editReply(`Sent: ${sent}. Skipped because resolved or closed: ${skipped}. Failed: ${failed.length}${failed.length ? ` (${failed.slice(0, 20).join(', ')}${failed.length > 20 ? '; see bot logs for all' : ''})` : ''}.`);
     },
     findTargets,
-    findOpener,
     logEntry
 };
