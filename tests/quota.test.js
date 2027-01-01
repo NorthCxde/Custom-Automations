@@ -56,6 +56,7 @@ test('/performance displays the requested statistics privately and retains both 
     assert.match(averageLines[3], /^Average monthly bans: \*\*0\*\* · next period <t:\d+:R>$/);
     assert.equal(container.components[3].content,
         '### <:performance:1356003575758589972> Mod Performance\n**Weekly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n\n**Monthly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Monthly Average:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month');
+    assert.equal(container.components[4].content, '### <:points:1588371103426809999> Moderator Points');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -308,6 +309,7 @@ test('/adminperformance privately shows the selected moderator and their paginat
     assert.match(sections[0].content, new RegExp(`<@${moderatorId}>`));
     assert.match(sections[1].components[0].content, /Bans this month: \*\*23\*\*/);
     assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*24\*\*/);
+    assert.equal(sections[4].content, '### <:points:1588371103426809999> Moderator Points');
     const customId = sections[2].accessory.custom_id;
     assert.equal(customId, `quota_admin_bans:${otherId}:${moderatorId}`);
     let first;
@@ -344,6 +346,16 @@ test('/adminperformance privately shows the selected moderator and their paginat
         reply: async payload => { denied = payload; }
     } });
     assert.match(denied.content, /unavailable/);
+});
+
+test('prefix performance includes the Moderator Points section', async () => {
+    const client = fixture({});
+    let response;
+    await quota.execute({ client, message: {
+        guild: { id: guildId }, author: { id: moderatorId },
+        reply: async payload => { response = payload; }
+    } });
+    assert.match(response.embeds[0].toJSON().description, /### <:points:1588371103426809999> Moderator Points$/);
 });
 
 test('/adminperformance rejects non-admins before accessing a moderator', async () => {
