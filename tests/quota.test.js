@@ -49,14 +49,13 @@ test('/performance displays the requested statistics privately and retains both 
         'Bans last month: **0**',
         'Bans all mods (this month): **0**'
     ].join('\n'));
-    assert.equal(container.components[2].components[0].content, [
-        '### 📊 Averages',
-        'Average daily bans: **0**',
-        'Average weekly bans: **0**',
-        'Average monthly bans: **0**'
-    ].join('\n'));
+    const averageLines = container.components[2].components[0].content.split('\n');
+    assert.equal(averageLines[0], '### 📊 Averages');
+    assert.match(averageLines[1], /^Average daily bans: \*\*0\*\* · next period <t:\d+:R>$/);
+    assert.match(averageLines[2], /^Average weekly bans: \*\*0\*\* · next period <t:\d+:R>$/);
+    assert.match(averageLines[3], /^Average monthly bans: \*\*0\*\* · next period <t:\d+:R>$/);
     assert.equal(container.components[3].content,
-        '### <:performance:1356003575758589972> Mod Performance\n**Weekly**\n**Weekly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Weekly Average vs This Week\n\n**Monthly**\n**Monthly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Monthly Average:** `Neutral Performance` — `0` -> `0`\n-# Monthly Average vs This Month');
+        '### <:performance:1356003575758589972> Mod Performance\n**Weekly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Weekly Average vs This Week\n\n**Monthly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Monthly Average:** `Neutral Performance` — `0` -> `0`\n-# Monthly Average vs This Month');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -68,6 +67,19 @@ test('/performance displays the requested statistics privately and retains both 
         reply: async payload => { buttonResponse = payload; }
     } }), true);
     assert.deepEqual(buttonResponse, { content: 'Coming Soon', flags: MessageFlags.Ephemeral });
+});
+
+test('average countdowns end at Eastern calendar boundaries across daylight saving and year changes', () => {
+    for (const [now, daily, weekly, monthly] of [
+        ['2026-03-08T06:30:00Z', '2026-03-09T04:00:00Z', '2026-03-09T04:00:00Z', '2026-04-01T04:00:00Z'],
+        ['2026-11-01T04:30:00Z', '2026-11-02T05:00:00Z', '2026-11-02T05:00:00Z', '2026-12-01T05:00:00Z'],
+        ['2026-12-31T23:00:00Z', '2027-01-01T05:00:00Z', '2027-01-04T05:00:00Z', '2027-01-01T05:00:00Z']
+    ]) {
+        const unix = value => Date.parse(value) / 1000;
+        assert.deepEqual(quota.getAveragePeriodEnds(new Date(now)), {
+            daily: unix(daily), weekly: unix(weekly), monthly: unix(monthly)
+        });
+    }
 });
 
 test('/performance compares current bans with the entire previous month', async () => {

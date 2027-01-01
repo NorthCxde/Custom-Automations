@@ -2,11 +2,13 @@ const {
     SlashCommandBuilder, EmbedBuilder, MessageFlags, ContainerBuilder, SectionBuilder,
     TextDisplayBuilder, ButtonBuilder, ButtonStyle, ActionRowBuilder
 } = require('discord.js');
+const { DateTime } = require('luxon');
 const statsCommand = require('./stats');
 
 const BANS_PER_PAGE = 20;
+const EASTERN_TIME_ZONE = 'America/New_York';
 const EASTERN_DATE = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric'
+    timeZone: EASTERN_TIME_ZONE, year: 'numeric', month: 'numeric', day: 'numeric'
 });
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -69,6 +71,15 @@ function calendarParts(timestamp) {
         .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
     const day = Math.floor(Date.UTC(parts.year, parts.month - 1, parts.day) / DAY_MS);
     return { day, week: Math.floor((day + 3) / 7), month: parts.year * 12 + parts.month - 1 };
+}
+
+function getAveragePeriodEnds(now) {
+    const eastern = DateTime.fromJSDate(now, { zone: EASTERN_TIME_ZONE });
+    return {
+        daily: Math.floor(eastern.startOf('day').plus({ days: 1 }).toSeconds()),
+        weekly: Math.floor(eastern.startOf('week').plus({ weeks: 1 }).toSeconds()),
+        monthly: Math.floor(eastern.startOf('month').plus({ months: 1 }).toSeconds())
+    };
 }
 
 function getQuotaStatistics(client, logs, moderatorId, now = new Date()) {
@@ -157,7 +168,7 @@ async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month
         return `🔨 <t:${Math.floor(new Date(entry.timestamp).getTime() / 1000)}:R> · \`${id}\` · \`${name ? `@${name}` : 'Username unavailable'}\``;
     });
     const monthLabel = date.toLocaleDateString('en-US', {
-        month: 'long', year: 'numeric', timeZone: 'America/New_York'
+        month: 'long', year: 'numeric', timeZone: EASTERN_TIME_ZONE
     });
     const embed = new EmbedBuilder()
         .setColor(0x36393f)
@@ -184,11 +195,12 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const weeklyAverage = getWeeklyPerformance(statistics.thisWeek, statistics.weekly);
     const monthlyBans = getPerformance(statistics.thisMonth, statistics.lastMonth);
     const monthlyAverage = getWeeklyPerformance(statistics.thisMonth, statistics.monthly, 'monthly');
+    const periodEnds = getAveragePeriodEnds(now);
     const formatChange = result => result.change === null ? '' : ` (${result.change > 0 ? '+' : ''}${result.change.toFixed(2)}%)`;
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
         year: 'numeric',
-        timeZone: 'America/New_York'
+        timeZone: EASTERN_TIME_ZONE
     });
     return new EmbedBuilder()
         .setColor(0x36393f)
@@ -198,17 +210,15 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
             `Bans last month: **${statistics.lastMonth}**`,
             `Bans all mods (this month): **${statistics.allMods}**`,
             '',
-            `Average daily bans: **${statistics.daily.toFixed(0)}**`,
-            `Average weekly bans: **${statistics.weekly.toFixed(0)}**`,
-            `Average monthly bans: **${statistics.monthly.toFixed(0)}**`,
+            `Average daily bans: **${statistics.daily.toFixed(0)}** · next period <t:${periodEnds.daily}:R>`,
+            `Average weekly bans: **${statistics.weekly.toFixed(0)}** · next period <t:${periodEnds.weekly}:R>`,
+            `Average monthly bans: **${statistics.monthly.toFixed(0)}** · next period <t:${periodEnds.monthly}:R>`,
             '',
-            '**Weekly**',
             `**Weekly Bans:** \`${weeklyBans.label}\`${formatChange(weeklyBans)} — \`${statistics.lastWeek}\` -> \`${statistics.thisWeek}\``,
             '-# Last Week vs This Week',
             `**Weekly Average:** \`${weeklyAverage.label}\`${formatChange(weeklyAverage)} — \`${statistics.weekly.toFixed(0)}\` -> \`${statistics.thisWeek}\``,
             '-# Weekly Average vs This Week',
             '',
-            '**Monthly**',
             `**Monthly Bans:** \`${monthlyBans.label}\`${formatChange(monthlyBans)} — \`${statistics.lastMonth}\` -> \`${statistics.thisMonth}\``,
             '-# Last Month vs This Month',
             `**Monthly Average:** \`${monthlyAverage.label}\`${formatChange(monthlyAverage)} — \`${statistics.monthly.toFixed(0)}\` -> \`${statistics.thisMonth}\``,
@@ -236,7 +246,7 @@ module.exports = {
         const now = new Date();
         const embed = buildQuotaEmbed(client, interaction.guild.id, moderator, client.getModLogs(interaction.guild.id), now).toJSON();
         const [details, averages, ...performance] = embed.description.split('\n\n');
-        const monthName = now.toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' });
+        const monthName = now.toLocaleDateString('en-US', { month: 'long', timeZone: EASTERN_TIME_ZONE });
         const container = new ContainerBuilder()
             .setAccentColor(embed.color)
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${embed.title}${adminView ? ` — <@${moderator.id}>` : ''}`))
@@ -323,6 +333,7 @@ module.exports = {
         return true;
     },
     getQuotaStatistics,
+    getAveragePeriodEnds,
     getPerformance,
     getWeeklyPerformance
 };
