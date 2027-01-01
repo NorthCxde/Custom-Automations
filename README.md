@@ -88,8 +88,6 @@ New messages in threads under exploiter report channel `964450684613328916` rece
 
 Bot admins can use `/adminperformance moderator:<user>` to privately view the same performance panel and monthly bans for a selected moderator. Restart or run `/synccommands` to register the command.
 
-The Moderator Points section currently contains only its heading; point tracking has not been added.
-
 Performance comparisons are grouped by week and month, showing the previous period first and the current period second. The Bans and Average ratings use the same period counts but different rating tiers; the separately displayed averages remain all-time averages.
 
 The daily, weekly, and monthly averages include live countdowns to the next Eastern calendar period; recorded bans can change an average before then.

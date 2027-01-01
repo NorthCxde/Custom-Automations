@@ -6,7 +6,6 @@ const { DateTime } = require('luxon');
 const statsCommand = require('./stats');
 
 const BANS_PER_PAGE = 20;
-const POINTS_HEADING = '### <:points:1588371103426809999> Moderator Points';
 const EASTERN_TIME_ZONE = 'America/New_York';
 const EASTERN_DATE = new Intl.DateTimeFormat('en-US', {
     timeZone: EASTERN_TIME_ZONE, year: 'numeric', month: 'numeric', day: 'numeric'
@@ -223,9 +222,7 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
             `**Monthly Bans:** \`${monthlyBans.label}\`${formatChange(monthlyBans)} — \`${statistics.lastMonth}\` -> \`${statistics.thisMonth}\``,
             '-# Last Month vs This Month',
             `**Monthly Average:** \`${monthlyAverage.label}\`${formatChange(monthlyAverage)} — \`${statistics.lastMonth}\` -> \`${statistics.thisMonth}\``,
-            '-# Last Month vs This Month',
-            '',
-            POINTS_HEADING
+            '-# Last Month vs This Month'
         ].join('\n'));
 }
 
@@ -249,7 +246,6 @@ module.exports = {
         const now = new Date();
         const embed = buildQuotaEmbed(client, interaction.guild.id, moderator, client.getModLogs(interaction.guild.id), now).toJSON();
         const [details, averages, ...performance] = embed.description.split('\n\n');
-        const points = performance.pop();
         const monthName = now.toLocaleDateString('en-US', { month: 'long', timeZone: EASTERN_TIME_ZONE });
         const container = new ContainerBuilder()
             .setAccentColor(embed.color)
@@ -275,8 +271,7 @@ module.exports = {
                     )
             )
             .addTextDisplayComponents(new TextDisplayBuilder()
-                .setContent(`### <:performance:1356003575758589972> Mod Performance\n${performance.join('\n\n')}`))
-            .addTextDisplayComponents(new TextDisplayBuilder().setContent(points));
+                .setContent(`### <:performance:1356003575758589972> Mod Performance\n${performance.join('\n\n')}`));
         return interaction.reply({
             components: [container],
             flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
