@@ -44,7 +44,6 @@ function getQuotaStatistics(client, logs, moderatorId, now = new Date()) {
     const total = own.length;
     return {
         thisMonth: own.filter(entry => entry.calendar.month === today.month).length,
-        allTime: total,
         lastMonth: own.filter(entry => entry.calendar.month === today.month - 1).length,
         allMods: [...entries.values()].filter(entry => entry.calendar.month === today.month).length,
         daily: first ? total / (today.day - first.calendar.day + 1) : 0,
@@ -132,7 +131,6 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
         .setTitle(`Your ban statistics — ${monthLabel}`)
         .setDescription([
             `Bans this month: **${statistics.thisMonth}**`,
-            `Total bans all time: **${statistics.allTime}**`,
             `Bans last month: **${statistics.lastMonth}**`,
             `Bans all mods (this month): **${statistics.allMods}**`,
             '',

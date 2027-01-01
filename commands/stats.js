@@ -1,7 +1,5 @@
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 
-const QUOTA_PERCENT = 6;
-const LOW_QUOTA_PERCENT = 3;
 const QUOTA_TIME_ZONE = 'America/New_York';
 
 function isBanEntry(entry) {
@@ -134,14 +132,7 @@ function getModeratorBanCounts(client, guildId, logs, date = new Date(), exclude
     return { counts, totalBans };
 }
 
-function getAdditionalBansNeeded(userBans, totalBans) {
-    const share = totalBans > 0 ? (userBans / totalBans) * 100 : 0;
-    return share >= QUOTA_PERCENT
-        ? 0
-        : Math.max(1, Math.ceil((QUOTA_PERCENT * totalBans - 100 * userBans) / (100 - QUOTA_PERCENT)));
-}
-
-async function buildStatsEmbed(client, guild, logs, necessities = false) {
+async function buildStatsEmbed(client, guild, logs) {
     const now = new Date();
     const { year, month } = getMonthRange(now);
     const { counts, totalBans } = getModeratorBanCounts(client, guild.id, logs, now);
@@ -155,30 +146,21 @@ async function buildStatsEmbed(client, guild, logs, necessities = false) {
     rows.sort((left, right) => right.count - left.count || left.moderatorId.localeCompare(right.moderatorId));
 
     const lines = rows.length
-        ? rows.map(row => {
-            const percentage = totalBans ? (row.count / totalBans) * 100 : 0;
-            const indicator = percentage < LOW_QUOTA_PERCENT ? '❌' : percentage >= QUOTA_PERCENT ? '✅' : '⚠️';
-            const needed = necessities ? getAdditionalBansNeeded(row.count, totalBans) : 0;
-            return `${indicator} <@${row.moderatorId}> — ${row.count} bans (${percentage.toFixed(1)}%)${needed ? ` - **Needs ${needed}**` : ''}`;
-        })
+        ? rows.map(row => `<@${row.moderatorId}> — ${row.count} bans`)
         : ['No bans recorded this month.'];
 
     return new EmbedBuilder()
         .setColor(0x36393f)
-        .setTitle(`Mod quota standings — ${formatMonth(year, month)}`)
+        .setTitle(`Moderator bans — ${formatMonth(year, month)}`)
         .setDescription([`Total bans: **${totalBans}**`, '', ...lines].join('\n'));
 }
 
 module.exports = {
     name: 'stats',
-    description: 'Show current-month moderator quota standings.',
+    description: 'Show current-month moderator ban rankings.',
     data: new SlashCommandBuilder()
         .setName('stats')
-        .setDescription('Show current-month moderator quota standings.')
-        .addBooleanOption(option => option
-            .setName('necessities')
-            .setDescription('Show additional bans needed to reach quota')
-            .setRequired(false)),
+        .setDescription('Show current-month moderator ban rankings.'),
     async execute({ client, message }) {
         if (!message.guild) return null;
         const embed = await buildStatsEmbed(client, message.guild, client.getModLogs(message.guild.id));
@@ -188,16 +170,12 @@ module.exports = {
         if (!interaction.guild) {
             return interaction.reply({ content: 'This command must be used in a server channel.', flags: MessageFlags.Ephemeral });
         }
-        const embed = await buildStatsEmbed(client, interaction.guild, client.getModLogs(interaction.guild.id),
-            interaction.options.getBoolean('necessities') === true);
+        const embed = await buildStatsEmbed(client, interaction.guild, client.getModLogs(interaction.guild.id));
         return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     },
     isBanEntry,
     getCurrentMonthBans,
     getMonthRange,
     getModeratorBanCounts,
-    getAdditionalBansNeeded,
-    buildStatsEmbed,
-    QUOTA_PERCENT,
-    LOW_QUOTA_PERCENT
+    buildStatsEmbed
 };

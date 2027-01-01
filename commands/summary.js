@@ -2,7 +2,6 @@ const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
 const statsCommand = require('./stats');
 const { getDiscordModstatsCountsInRange } = require('./modstats');
 
-const { QUOTA_PERCENT, LOW_QUOTA_PERCENT } = statsCommand;
 const MAX_ROWS = 25;
 const STATS_TIME_ZONE = 'America/New_York';
 const TRAINEE_ROLE_ID = '1217365422501003284';
@@ -40,12 +39,8 @@ function getRecentModeratorStats(client, guildId, logs, date = new Date()) {
     return stats;
 }
 
-function formatLastMonthChange(currentCount, previousCount) {
-    if (!previousCount && currentCount) return ' **(N/A Last month)**';
-    const change = previousCount ? ((currentCount - previousCount) / previousCount) * 100 : 0;
-    const sign = change > 0 ? '+' : '';
-    const indicator = change > 0 ? '<:increase:1528565392245653615>' : '<:decrease:1528565414207160521>';
-    return ` **(${sign}${change.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% Last month${indicator ? ` ${indicator}` : ''})**`;
+function formatLastMonthCount(previousCount) {
+    return ` **(${previousCount.toLocaleString()} last month)**`;
 }
 
 function buildSummaryEmbed(client, guild, includeServerStats = false, traineeIds = [], includeLastMonth = false, now = new Date(), isMidMonth = false) {
@@ -81,7 +76,6 @@ function buildSummaryEmbed(client, guild, includeServerStats = false, traineeIds
         .map(([moderatorId, count]) => ({
             moderatorId,
             count,
-            percentage: totalBans ? (count / totalBans) * 100 : 0,
             ...(recentStats.get(moderatorId) || { mutes: 0, discordBans: 0 })
         }))
         .sort((left, right) => right.count - left.count || left.moderatorId.localeCompare(right.moderatorId))
@@ -96,14 +90,13 @@ function buildSummaryEmbed(client, guild, includeServerStats = false, traineeIds
         : 'None';
     const lines = rows.length
         ? rows.map((row, index) => {
-            const indicator = row.percentage < LOW_QUOTA_PERCENT ? '❌' : row.percentage >= QUOTA_PERCENT ? '✅' : '⚠️';
             const serverStats = includeServerStats
                 ? ` | **${row.mutes}** Mutes | **${row.discordBans}** Discord Bans`
                 : '';
             const lastMonth = includeLastMonth
-                ? formatLastMonthChange(row.count, previousStats.counts.get(row.moderatorId) || 0)
+                ? formatLastMonthCount(previousStats.counts.get(row.moderatorId) || 0)
                 : '';
-            return `${index + 1}. <@${row.moderatorId}> ${indicator} **(${row.percentage.toFixed(1)}%)** | **${row.count}** Roblox Bans${serverStats}${lastMonth}`;
+            return `${index + 1}. <@${row.moderatorId}> | **${row.count}** Roblox Bans${serverStats}${lastMonth}`;
         })
         : ['No Roblox bans recorded this month.'];
 
@@ -111,10 +104,10 @@ function buildSummaryEmbed(client, guild, includeServerStats = false, traineeIds
         .setTitle(isMidMonth ? 'Mid-Month Moderator Summary' : 'Moderator Summary')
         .setDescription([
             `## ${formatMonth(now)}`,
-            `**Total Bans:** **${grandTotal.toLocaleString()}**${includeLastMonth ? formatLastMonthChange(grandTotal, previousGrandTotal) : ''}`,
+            `**Total Bans:** **${grandTotal.toLocaleString()}**${includeLastMonth ? formatLastMonthCount(previousGrandTotal) : ''}`,
             `**Top Moderator:** ${topModerator}`,
             '',
-            `Moderators: **${totalBans.toLocaleString()}**${includeLastMonth ? formatLastMonthChange(totalBans, previousStats.totalBans) : ''}`,
+            `Moderators: **${totalBans.toLocaleString()}**${includeLastMonth ? formatLastMonthCount(previousStats.totalBans) : ''}`,
             ...(trainees.size ? ['-# (excluding trainees)'] : []),
             '',
             lines.join('\n\n')
@@ -125,16 +118,14 @@ function buildSummaryEmbed(client, guild, includeServerStats = false, traineeIds
             ? getRecentModeratorStats(traineeClient, guild.id, logs, now)
             : new Map();
         const traineeLines = traineeRows.map((row, index) => {
-            const percentage = allStats.totalBans ? (row.count / allStats.totalBans) * 100 : 0;
-            const indicator = percentage < LOW_QUOTA_PERCENT ? '❌' : percentage >= QUOTA_PERCENT ? '✅' : '⚠️';
             const discordStats = traineeStats.get(row.moderatorId);
             const serverStats = includeServerStats
                 ? ` | **${discordStats?.mutes || 0}** Mutes | **${discordStats?.discordBans || 0}** Discord Bans`
                 : '';
             const lastMonth = includeLastMonth
-                ? formatLastMonthChange(row.count, previousTraineeCounts.get(row.moderatorId) || 0)
+                ? formatLastMonthCount(previousTraineeCounts.get(row.moderatorId) || 0)
                 : '';
-            return `${index + 1}. <@${row.moderatorId}> ${indicator} | **${row.count}** Roblox Bans${serverStats}${lastMonth}`;
+            return `${index + 1}. <@${row.moderatorId}> | **${row.count}** Roblox Bans${serverStats}${lastMonth}`;
         });
         const traineeHeading = 'Trainee Bans:\n';
         let fieldValue = '';
@@ -181,7 +172,7 @@ module.exports = {
             .setRequired(false))
         .addStringOption(option => option
             .setName('trainee')
-            .setDescription('Separate trainee-role members from quota standings (default Yes)')
+            .setDescription('Separate trainee-role members from the rankings (default Yes)')
             .addChoices(
                 { name: 'Yes', value: 'yes' },
                 { name: 'No', value: 'no' }

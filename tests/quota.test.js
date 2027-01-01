@@ -44,7 +44,6 @@ test('/modpanel displays the requested statistics privately and retains both but
     assert.equal(section.type, ComponentType.Section);
     assert.equal(section.components[0].content, [
         'Bans this month: **0**',
-        'Total bans all time: **0**',
         'Bans last month: **0**',
         'Bans all mods (this month): **0**'
     ].join('\n'));
@@ -85,7 +84,7 @@ test('quota uses Eastern calendar periods, unique monthly bans, and no overrides
     const before = structuredClone(logs);
     const result = quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-04T06:00:00Z'));
     assert.deepEqual(result, {
-        thisMonth: 2, allTime: 4, lastMonth: 2, allMods: 3,
+        thisMonth: 2, lastMonth: 2, allMods: 3,
         daily: 4 / 8, weekly: 4 / 2, monthly: 4 / 2
     });
     assert.deepEqual(logs, before);
@@ -105,7 +104,7 @@ test('quota averages include inactive periods and zero-bans moderators', () => {
     assert.equal(result.monthly, 1 / 2);
     assert.equal(result.lastMonth, 1);
     assert.deepEqual(quota.getQuotaStatistics(client, logs, otherId, now), {
-        thisMonth: 0, allTime: 0, lastMonth: 0, allMods: 0, daily: 0, weekly: 0, monthly: 0
+        thisMonth: 0, lastMonth: 0, allMods: 0, daily: 0, weekly: 0, monthly: 0
     });
 });
 
@@ -122,7 +121,7 @@ test('/modpanel renders recorded bans rather than manual overrides', async () =>
     });
     const sections = response.components[0].toJSON().components;
     assert.match(sections[1].components[0].content, /Bans this month: \*\*1\*\*/);
-    assert.match(sections[1].components[0].content, /Total bans all time: \*\*1\*\*/);
+    assert.doesNotMatch(sections[1].components[0].content, /Total bans all time/);
     assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*1\*\*/);
     assert.match(sections[2].components[0].content, /Average monthly bans: \*\*1\.00\*\*/);
 });
@@ -238,79 +237,21 @@ test('a failed username lookup keeps IDs and reports the failure', async t => {
     assert.equal(log.mock.callCount(), 1);
 });
 
-test('six percent passes in stats and summary without changing saved progress', async () => {
+test('stats and summary rank counts without percentages or status emojis and preserve progress', async () => {
     const client = fixture({ [moderatorId]: 6, [otherId]: 88, [traineeId]: 6 });
     const guild = { id: guildId, members: { fetch: async () => null } };
     const before = [...client.statsOverrides.get(guildId).values()][0];
     const savedCounts = [...before.entries()];
 
-    assert.equal(stats.QUOTA_PERCENT, 6);
     const statsEmbed = (await stats.buildStatsEmbed(client, guild, client.logs)).toJSON();
-    assert.match(statsEmbed.description, new RegExp(`✅ <@${moderatorId}> — 6 bans \\(6\\.0%\\)`));
+    assert.ok(statsEmbed.description.indexOf(`<@${otherId}> — 88 bans`) < statsEmbed.description.indexOf(`<@${moderatorId}> — 6 bans`));
     const summary = buildSummaryEmbed(client, guild, false, [traineeId]).toJSON();
-    assert.match(summary.description, new RegExp(`<@${moderatorId}> ✅`));
-    assert.match(summary.fields[0].value, new RegExp(`<@${traineeId}> ✅`));
+    assert.ok(summary.description.indexOf(`<@${otherId}>`) < summary.description.indexOf(`<@${moderatorId}>`));
+    assert.match(summary.fields[0].value, new RegExp(`<@${traineeId}> \\| \\*\\*6\\*\\* Roblox Bans`));
+    for (const text of [statsEmbed.description, summary.description, summary.fields[0].value]) {
+        assert.doesNotMatch(text, /%|✅|⚠️|❌/);
+    }
+    assert.equal(stats.data.toJSON().options?.some(option => option.name === 'necessities') || false, false);
     assert.deepEqual([...before.entries()], savedCounts);
     assert.deepEqual(client.logs, []);
-});
-
-test('below six percent remains below quota in stats and summary', async () => {
-    const client = fixture({ [moderatorId]: 5, [otherId]: 95 });
-    const guild = { id: guildId, members: { fetch: async () => null } };
-    assert.match((await stats.buildStatsEmbed(client, guild, client.logs)).toJSON().description,
-        new RegExp(`⚠️ <@${moderatorId}>`));
-    assert.match(buildSummaryEmbed(client, guild).toJSON().description,
-        new RegExp(`<@${moderatorId}> ⚠️`));
-});
-
-test('stats and summary use red below 3%, warning from 3% and green at 6%', async () => {
-    const guild = { id: guildId, members: { fetch: async () => null } };
-    for (const [own, expected] of [[29, '❌'], [30, '⚠️'], [39, '⚠️'], [60, '✅']]) {
-        const client = fixture({ [moderatorId]: own, [otherId]: 1000 - own });
-        const statsEmbed = (await stats.buildStatsEmbed(client, guild, client.logs)).toJSON();
-        assert.ok(statsEmbed.description.includes(`${expected} <@${moderatorId}>`));
-        const summary = buildSummaryEmbed(client, guild).toJSON();
-        assert.ok(summary.description.includes(`<@${moderatorId}> ${expected}`));
-        const traineeSummary = buildSummaryEmbed(client, guild, false, [moderatorId]).toJSON();
-        assert.ok(traineeSummary.fields[0].value.includes(`<@${moderatorId}> ${expected}`));
-    }
-});
-
-test('stats necessities is opt-in and uses the additional-ban calculation', async () => {
-    const client = fixture({ [moderatorId]: 5, [otherId]: 95, [traineeId]: 0 });
-    const guild = { id: guildId, members: { fetch: async () => null } };
-    const overrides = [...client.statsOverrides.get(guildId).values()][0];
-    const before = [...overrides.entries()];
-    const option = stats.data.toJSON().options.find(entry => entry.name === 'necessities');
-    assert.equal(option.required, false);
-
-    for (const [value, enabled] of [[null, false], [false, false], [true, true]]) {
-        let response;
-        await stats.executeInteraction({
-            client,
-            interaction: {
-                guild,
-                options: { getBoolean: name => { assert.equal(name, 'necessities'); return value; } },
-                reply: async payload => { response = payload; }
-            }
-        });
-        const description = response.embeds[0].toJSON().description;
-        const line = description.split('\n').find(entry => entry.includes(`<@${moderatorId}>`));
-        const aboveLine = description.split('\n').find(entry => entry.includes(`<@${otherId}>`));
-        const zeroLine = description.split('\n').find(entry => entry.includes(`<@${traineeId}>`));
-        assert.equal(line.includes(' - **Needs 2**'), enabled);
-        assert.equal(zeroLine.includes(' - **Needs 7**'), enabled);
-        assert.doesNotMatch(aboveLine, /Needs/);
-    }
-    assert.deepEqual([...overrides.entries()], before);
-    assert.deepEqual(client.logs, []);
-});
-
-test('stats necessities handles no bans and leaves the default display unchanged', async () => {
-    const client = fixture({ [moderatorId]: 0 });
-    const guild = { id: guildId, members: { fetch: async () => null } };
-    const defaultDescription = (await stats.buildStatsEmbed(client, guild, client.logs)).toJSON().description;
-    const enabledDescription = (await stats.buildStatsEmbed(client, guild, client.logs, true)).toJSON().description;
-    assert.doesNotMatch(defaultDescription, /Needs/);
-    assert.match(enabledDescription, /0 bans \(0\.0%\) - \*\*Needs 1\*\*/);
 });

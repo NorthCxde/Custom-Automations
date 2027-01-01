@@ -50,7 +50,8 @@ test('October summary uses October bans and compares September, preserving saved
     const embed = buildSummaryEmbed(client, guild, false, [], true, selected).toJSON();
     assert.match(embed.description, /## October/);
     assert.match(embed.description, /Total Bans:\*\* \*\*3\*\*/);
-    assert.match(embed.description, /\+200\.0% Last month/);
+    assert.match(embed.description, /\(1 last month\)/);
+    assert.doesNotMatch(embed.description, /%|✅|⚠️|❌|<:increase:|<:decrease:/);
     assert.match(embed.description, /\*\*3\*\* Roblox Bans/);
     assert.equal(JSON.stringify(logs), original);
     const november = buildSummaryEmbed(client, guild, false, [], false,
