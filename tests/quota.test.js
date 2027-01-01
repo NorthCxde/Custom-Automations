@@ -43,7 +43,7 @@ test('/modpanel displays the requested statistics privately and retains both but
     const section = container.components[1];
     assert.equal(section.type, ComponentType.Section);
     assert.equal(section.components[0].content, [
-        '### <:ban:1356003566925512934> Ban totals',
+        '### <:ban:1356003566925512934> Ban Totals',
         'Bans this month: **0**',
         'Bans last month: **0**',
         'Bans all mods (this month): **0**'
@@ -54,6 +54,8 @@ test('/modpanel displays the requested statistics privately and retains both but
         'Average weekly bans: **0.00**',
         'Average monthly bans: **0.00**'
     ].join('\n'));
+    assert.equal(container.components[3].content,
+        '### <:performance:1356003575758589972> Performance\n**Balanced** — 0 this month vs 0 last month');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -65,6 +67,31 @@ test('/modpanel displays the requested statistics privately and retains both but
         reply: async payload => { buttonResponse = payload; }
     } }), true);
     assert.deepEqual(buttonResponse, { content: 'Coming Soon', flags: MessageFlags.Ephemeral });
+});
+
+test('/modpanel compares current bans with the entire previous month', async () => {
+    const now = new Date();
+    const { year, month } = stats.getMonthRange(now);
+    const previous = new Date(Date.UTC(year, month - 1, 15, 12)).toISOString();
+    for (const [current, previousCount, expected] of [
+        [0, 1, 'Underperforming'], [2, 1, 'Performing Better'], [1, 1, 'Balanced']
+    ]) {
+        const client = fixture({});
+        const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
+        for (let i = 0; i < current; i++) {
+            client.logs.push({ ...base, userId: `current${i}`, timestamp: now.toISOString() });
+        }
+        for (let i = 0; i < previousCount; i++) {
+            client.logs.push({ ...base, userId: `previous${i}`, timestamp: previous });
+        }
+        let payload;
+        await quota.executeInteraction({
+            client,
+            interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async value => { payload = value; } }
+        });
+        const performance = payload.components[0].toJSON().components[3].content;
+        assert.ok(performance.includes(`**${expected}** — ${current} this month vs ${previousCount} last month`));
+    }
 });
 
 test('quota uses Eastern calendar periods, unique monthly bans, and no overrides', () => {

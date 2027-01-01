@@ -121,6 +121,9 @@ async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month
 
 function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const statistics = getQuotaStatistics(client, logs, user.id, now);
+    const performance = statistics.thisMonth < statistics.lastMonth
+        ? 'Underperforming'
+        : statistics.thisMonth > statistics.lastMonth ? 'Performing Better' : 'Balanced';
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
         year: 'numeric',
@@ -136,7 +139,9 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
             '',
             `Average daily bans: **${statistics.daily.toFixed(2)}**`,
             `Average weekly bans: **${statistics.weekly.toFixed(2)}**`,
-            `Average monthly bans: **${statistics.monthly.toFixed(2)}**`
+            `Average monthly bans: **${statistics.monthly.toFixed(2)}**`,
+            '',
+            `**${performance}** — ${statistics.thisMonth} this month vs ${statistics.lastMonth} last month`
         ].join('\n'));
 }
 
@@ -156,14 +161,14 @@ module.exports = {
         }
         const now = new Date();
         const embed = buildQuotaEmbed(client, interaction.guild.id, interaction.user, client.getModLogs(interaction.guild.id), now).toJSON();
-        const [details, averages] = embed.description.split('\n\n');
+        const [details, averages, performance] = embed.description.split('\n\n');
         const monthName = now.toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' });
         const container = new ContainerBuilder()
             .setAccentColor(embed.color)
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${embed.title}`))
             .addSectionComponents(
                 new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### <:ban:1356003566925512934> Ban totals\n${details}`))
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### <:ban:1356003566925512934> Ban Totals\n${details}`))
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId('quota_quests')
@@ -180,7 +185,9 @@ module.exports = {
                             .setLabel(`${monthName} Bans`)
                             .setStyle(ButtonStyle.Secondary)
                     )
-            );
+            )
+            .addTextDisplayComponents(new TextDisplayBuilder()
+                .setContent(`### <:performance:1356003575758589972> Performance\n${performance}`));
         return interaction.reply({
             components: [container],
             flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
