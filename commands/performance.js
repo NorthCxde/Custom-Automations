@@ -81,6 +81,7 @@ function getQuotaStatistics(client, logs, moderatorId, now = new Date()) {
         !earliest || entry.timestamp < earliest.timestamp ? entry : earliest, null);
     const total = own.length;
     return {
+        thisWeek: own.filter(entry => entry.calendar.week === today.week).length,
         thisMonth: own.filter(entry => entry.calendar.month === today.month).length,
         lastMonth: own.filter(entry => entry.calendar.month === today.month - 1).length,
         allMods: [...entries.values()].filter(entry => entry.calendar.month === today.month).length,
@@ -160,7 +161,7 @@ async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month
 function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const statistics = getQuotaStatistics(client, logs, user.id, now);
     const performance = getPerformance(statistics.thisMonth, statistics.lastMonth);
-    const averagePerformance = getPerformance(statistics.thisMonth, statistics.monthly);
+    const averagePerformance = getPerformance(statistics.thisWeek, statistics.weekly);
     const formatChange = result => result.change === null ? '' : ` (${result.change > 0 ? '+' : ''}${result.change.toFixed(2)}%)`;
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
@@ -179,8 +180,8 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
             `Average weekly bans: **${statistics.weekly.toFixed(0)}**`,
             `Average monthly bans: **${statistics.monthly.toFixed(0)}**`,
             '',
-            `**Bans:** **${performance.label}**${formatChange(performance)} — \`${statistics.thisMonth}\` this month vs \`${statistics.lastMonth}\` last month`,
-            `**Averages:** **${averagePerformance.label}**${formatChange(averagePerformance)} — \`${statistics.thisMonth}\` this month vs \`${statistics.monthly.toFixed(0)}\` monthly average (rounded)`
+            `**Bans:** \`${performance.label}\`${formatChange(performance)} — \`${statistics.thisMonth}\` this month vs \`${statistics.lastMonth}\` last month`,
+            `**Weekly Average:** \`${averagePerformance.label}\`${formatChange(averagePerformance)} — \`${statistics.thisWeek}\` this week vs \`${statistics.weekly.toFixed(0)}\` weekly average (rounded)`
         ].join('\n'));
 }
 

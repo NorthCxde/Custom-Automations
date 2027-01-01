@@ -55,7 +55,7 @@ test('/performance displays the requested statistics privately and retains both 
         'Average monthly bans: **0**'
     ].join('\n'));
     assert.equal(container.components[3].content,
-        '### <:performance:1356003575758589972> Mod Performance\n**Bans:** **Neutral Performance** — `0` this month vs `0` last month\n**Averages:** **Neutral Performance** — `0` this month vs `0` monthly average (rounded)');
+        '### <:performance:1356003575758589972> Mod Performance\n**Bans:** `Neutral Performance` — `0` this month vs `0` last month\n**Weekly Average:** `Neutral Performance` — `0` this week vs `0` weekly average (rounded)');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -90,21 +90,23 @@ test('/performance compares current bans with the entire previous month', async 
             interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async value => { payload = value; } }
         });
         const performance = payload.components[0].toJSON().components[3].content;
-        assert.ok(performance.includes(`**${expected}**`));
+        assert.ok(performance.includes(`\`${expected}\``));
         assert.ok(performance.includes(`\`${current}\` this month vs \`${previousCount}\` last month`));
     }
 });
 
-test('/performance compares this month with the unrounded all-time monthly average', async () => {
+test('/performance compares this week with the unrounded all-time weekly average', async () => {
     const now = new Date();
-    const { year, month } = stats.getMonthRange(now);
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric'
+    }).formatToParts(now).filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
     const client = fixture({});
     const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
     client.logs.push(
         { ...base, userId: 'current1', timestamp: now.toISOString() },
         { ...base, userId: 'current2', timestamp: now.toISOString() },
-        { ...base, userId: 'previous', timestamp: new Date(Date.UTC(year, month - 1, 15, 12)).toISOString() },
-        { ...base, userId: 'earlier', timestamp: new Date(Date.UTC(year, month - 2, 15, 12)).toISOString() }
+        { ...base, userId: 'previous', timestamp: new Date(Date.UTC(parts.year, parts.month - 1, parts.day - 7, 17)).toISOString() },
+        { ...base, userId: 'earlier', timestamp: new Date(Date.UTC(parts.year, parts.month - 1, parts.day - 14, 17)).toISOString() }
     );
     let response;
     await quota.executeInteraction({
@@ -112,8 +114,7 @@ test('/performance compares this month with the unrounded all-time monthly avera
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
     const content = response.components[0].toJSON().components[3].content;
-    assert.match(content, /\*\*Bans:\*\* \*\*Spectacular Performance\*\* \(\+100\.00%\) — `2` this month vs `1` last month/);
-    assert.match(content, /\*\*Averages:\*\* \*\*Great Performance\*\* \(\+50\.00%\) — `2` this month vs `1` monthly average \(rounded\)/);
+    assert.match(content, /\*\*Weekly Average:\*\* `Great Performance` \(\+50\.00%\) — `2` this week vs `1` weekly average \(rounded\)/);
 });
 
 test('performance tiers cover requested thresholds, gaps, and zero baselines', () => {
@@ -157,7 +158,7 @@ test('quota uses Eastern calendar periods, unique monthly bans, and no overrides
     const before = structuredClone(logs);
     const result = quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-04T06:00:00Z'));
     assert.deepEqual(result, {
-        thisMonth: 2, lastMonth: 2, allMods: 3,
+        thisWeek: 0, thisMonth: 2, lastMonth: 2, allMods: 3,
         daily: 4 / 8, weekly: 4 / 2, monthly: 4 / 2
     });
     assert.deepEqual(logs, before);
@@ -177,8 +178,22 @@ test('quota averages include inactive periods and zero-bans moderators', () => {
     assert.equal(result.monthly, 1 / 2);
     assert.equal(result.lastMonth, 1);
     assert.deepEqual(quota.getQuotaStatistics(client, logs, otherId, now), {
-        thisMonth: 0, lastMonth: 0, allMods: 0, daily: 0, weekly: 0, monthly: 0
+        thisWeek: 0, thisMonth: 0, lastMonth: 0, allMods: 0, daily: 0, weekly: 0, monthly: 0
     });
+});
+
+test('weekly performance counts the Eastern Monday-to-Sunday week across months', () => {
+    const client = fixture({});
+    const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
+    const logs = [
+        { ...base, userId: 'sunday', timestamp: '2026-12-28T04:59:00Z' },
+        { ...base, userId: 'monday', timestamp: '2026-12-28T05:00:00Z' },
+        { ...base, userId: 'january', timestamp: '2027-01-01T05:00:00Z' }
+    ];
+    const result = quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-03T12:00:00Z'));
+    assert.equal(result.thisWeek, 2);
+    assert.equal(result.weekly, 1.5);
+    assert.equal(quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-04T05:00:00Z')).thisWeek, 0);
 });
 
 test('/performance renders recorded bans rather than manual overrides', async () => {
