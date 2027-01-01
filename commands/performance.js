@@ -1,6 +1,6 @@
 const {
     SlashCommandBuilder, EmbedBuilder, MessageFlags, ContainerBuilder, SectionBuilder,
-    TextDisplayBuilder, ButtonBuilder, ButtonStyle, ActionRowBuilder
+    TextDisplayBuilder, ButtonBuilder, ButtonStyle, ActionRowBuilder, SeparatorBuilder, SeparatorSpacingSize
 } = require('discord.js');
 const { DateTime } = require('luxon');
 const statsCommand = require('./stats');
@@ -260,6 +260,7 @@ module.exports = {
                             .setStyle(ButtonStyle.Secondary)
                     )
             )
+            .addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(SeparatorSpacingSize.Large))
             .addSectionComponents(
                 new SectionBuilder()
                     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 📊 Averages\n${averages}`))
@@ -270,6 +271,7 @@ module.exports = {
                             .setStyle(ButtonStyle.Secondary)
                     )
             )
+            .addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(SeparatorSpacingSize.Large))
             .addTextDisplayComponents(new TextDisplayBuilder()
                 .setContent(`### <:performance:1356003575758589972> Mod Performance\n${performance.join('\n\n')}`));
         return interaction.reply({
