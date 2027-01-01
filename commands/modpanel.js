@@ -163,7 +163,7 @@ module.exports = {
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${embed.title}`))
             .addSectionComponents(
                 new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(details))
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### Ban totals\n${details}`))
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId('quota_quests')
@@ -173,7 +173,7 @@ module.exports = {
             )
             .addSectionComponents(
                 new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(averages))
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### Averages\n${averages}`))
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId('quota_recent_bans')
