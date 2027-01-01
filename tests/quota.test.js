@@ -43,29 +43,31 @@ test('/performance displays the requested statistics privately and retains both 
     assert.match(container.components[0].content, /^## Mod Performance — /);
     const section = container.components[1];
     assert.equal(section.type, ComponentType.Section);
-    const totals = section.components[0].content.split('\n');
-    assert.deepEqual(totals.slice(0, 4), [
-        '### <:ban:1356003566925512934> Ban Totals',
+    assert.equal(section.components[0].content, '### <:ban:1356003566925512934> Ban Totals');
+    assert.equal(container.components[2].type, ComponentType.TextDisplay);
+    const totals = container.components[2].content.split('\n');
+    assert.deepEqual(totals.slice(0, 3), [
         'Bans this month: **0**',
         'Bans last month: **0**',
         'Bans all mods (this month): **0**'
     ]);
-    assert.match(totals[4], /^Bans All Time: \*\*0\*\*(?: \(Starts Recording <t:\d+:R>\))?$/);
-    assert.deepEqual(container.components[2], { type: ComponentType.Separator, divider: false, spacing: SeparatorSpacingSize.Large });
-    const averageLines = container.components[3].components[0].content.split('\n');
-    assert.equal(averageLines[0], '### 📊 Averages');
-    assert.match(averageLines[1], /^Average daily bans: \*\*0\*\* · next period <t:\d+:R>$/);
-    assert.match(averageLines[2], /^Average weekly bans: \*\*0\*\* · next period <t:\d+:R>$/);
-    assert.match(averageLines[3], /^Average monthly bans: \*\*0\*\* · next period <t:\d+:R>$/);
-    assert.deepEqual(container.components[4], { type: ComponentType.Separator, divider: false, spacing: SeparatorSpacingSize.Large });
-    assert.equal(container.components[5].content,
+    assert.match(totals[3], /^Bans All Time: \*\*0\*\*(?: \(Starts Recording <t:\d+:R>\))?$/);
+    assert.deepEqual(container.components[3], { type: ComponentType.Separator, divider: false, spacing: SeparatorSpacingSize.Large });
+    assert.equal(container.components[4].components[0].content, '### 📊 Averages');
+    assert.equal(container.components[5].type, ComponentType.TextDisplay);
+    const averageLines = container.components[5].content.split('\n');
+    assert.match(averageLines[0], /^Average daily bans: \*\*0\*\* · next period <t:\d+:R>$/);
+    assert.match(averageLines[1], /^Average weekly bans: \*\*0\*\* · next period <t:\d+:R>$/);
+    assert.match(averageLines[2], /^Average monthly bans: \*\*0\*\* · next period <t:\d+:R>$/);
+    assert.deepEqual(container.components[6], { type: ComponentType.Separator, divider: false, spacing: SeparatorSpacingSize.Large });
+    assert.equal(container.components[7].content,
         '### <:performance:1356003575758589972> Mod Performance\n**Weekly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n\n**Monthly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Monthly Average:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month');
     assert.doesNotMatch(JSON.stringify(container), /Moderator Points/);
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Goals');
-    assert.equal(container.components[3].accessory.custom_id, 'quota_recent_bans');
+    assert.equal(container.components[4].accessory.custom_id, 'quota_recent_bans');
     const monthName = new Date().toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' });
-    assert.equal(container.components[3].accessory.label, `${monthName} Bans`);
+    assert.equal(container.components[4].accessory.label, `${monthName} Bans`);
     let buttonResponse;
     assert.equal(await quota.handleButton({ interaction: {
         customId: 'quota_quests',
@@ -107,7 +109,7 @@ test('/performance compares current bans with the entire previous month', async 
             client,
             interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async value => { payload = value; } }
         });
-        const performance = payload.components[0].toJSON().components[5].content;
+        const performance = payload.components[0].toJSON().components[7].content;
         assert.ok(performance.includes(`**Monthly Bans:** \`${expected}\``));
         assert.match(performance, new RegExp(`\\*\\*Monthly Bans:\\*\\* [^\\n]*\`${previousCount}\` -> \`${current}\``));
     }
@@ -131,7 +133,7 @@ test('/performance applies both weekly rating charts to previous and current wee
         client,
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
-    const content = response.components[0].toJSON().components[5].content;
+    const content = response.components[0].toJSON().components[7].content;
     assert.match(content, /\*\*Weekly Bans:\*\* `Good Performance` \(\+100\.00%\) — `1` -> `2`/);
     assert.match(content, /\*\*Weekly Average:\*\* `Great Performance` \(\+100\.00%\) — `1` -> `2`\n-# Last Week vs This Week/);
 });
@@ -152,7 +154,7 @@ test('/performance applies both monthly rating charts to previous and current mo
         client,
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
-    const content = response.components[0].toJSON().components[5].content;
+    const content = response.components[0].toJSON().components[7].content;
     assert.match(content, /\*\*Monthly Bans:\*\* `Good Performance` \(\+100\.00%\) — `1` -> `2`/);
     assert.match(content, /\*\*Monthly Average:\*\* `Great Performance` \(\+100\.00%\) — `1` -> `2`\n-# Last Month vs This Month/);
 });
@@ -297,12 +299,12 @@ test('/performance renders recorded bans rather than manual overrides', async ()
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
     const sections = response.components[0].toJSON().components;
-    assert.match(sections[1].components[0].content, /Bans this month: \*\*1\*\*/);
-    assert.doesNotMatch(sections[1].components[0].content, /Total bans all time/);
-    assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*1\*\*/);
-    assert.match(sections[3].components[0].content, /Average monthly bans: \*\*1\*\*/);
-    assert.match(sections[5].content, /\*\*Weekly Average:\*\* `No previous-week comparison` — `0` -> `1`/);
-    assert.match(sections[5].content, /\*\*Monthly Average:\*\* `No previous-month comparison` — `0` -> `1`/);
+    assert.match(sections[2].content, /Bans this month: \*\*1\*\*/);
+    assert.doesNotMatch(sections[2].content, /Total bans all time/);
+    assert.match(sections[2].content, /Bans all mods \(this month\): \*\*1\*\*/);
+    assert.match(sections[5].content, /Average monthly bans: \*\*1\*\*/);
+    assert.match(sections[7].content, /\*\*Weekly Average:\*\* `No previous-week comparison` — `0` -> `1`/);
+    assert.match(sections[7].content, /\*\*Monthly Average:\*\* `No previous-month comparison` — `0` -> `1`/);
 });
 
 test('/performance adds thousands separators to counts, averages, and percentages', async () => {
@@ -320,10 +322,10 @@ test('/performance adds thousands separators to counts, averages, and percentage
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
     const sections = response.components[0].toJSON().components;
-    assert.match(sections[1].components[0].content, /Bans this month: \*\*2,247\*\*/);
-    assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*2,247\*\*/);
-    assert.match(sections[3].components[0].content, /Average monthly bans: \*\*1,124\*\*/);
-    assert.match(sections[5].content, /\*\*Monthly Bans:\*\* `Perfect Performance` \(\+224,600\.00%\) — `1` -> `2,247`/);
+    assert.match(sections[2].content, /Bans this month: \*\*2,247\*\*/);
+    assert.match(sections[2].content, /Bans all mods \(this month\): \*\*2,247\*\*/);
+    assert.match(sections[5].content, /Average monthly bans: \*\*1,124\*\*/);
+    assert.match(sections[7].content, /\*\*Monthly Bans:\*\* `Perfect Performance` \(\+224,600\.00%\) — `1` -> `2,247`/);
 });
 
 test('/adminperformance privately shows the selected moderator and their paginated bans', async () => {
@@ -351,10 +353,10 @@ test('/adminperformance privately shows the selected moderator and their paginat
     assert.equal(panel.flags, MessageFlags.Ephemeral | MessageFlags.IsComponentsV2);
     const sections = panel.components[0].toJSON().components;
     assert.match(sections[0].content, new RegExp(`<@${moderatorId}>`));
-    assert.match(sections[1].components[0].content, /Bans this month: \*\*23\*\*/);
-    assert.match(sections[1].components[0].content, /Bans all mods \(this month\): \*\*24\*\*/);
+    assert.match(sections[2].content, /Bans this month: \*\*23\*\*/);
+    assert.match(sections[2].content, /Bans all mods \(this month\): \*\*24\*\*/);
     assert.doesNotMatch(JSON.stringify(sections), /Moderator Points/);
-    const customId = sections[3].accessory.custom_id;
+    const customId = sections[4].accessory.custom_id;
     assert.equal(customId, `quota_admin_bans:${otherId}:${moderatorId}`);
     let first;
     await quota.handleButton({ client, interaction: {

@@ -257,7 +257,7 @@ module.exports = {
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${embed.title}${adminView ? ` — <@${moderator.id}>` : ''}`))
             .addSectionComponents(
                 new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### <:ban:1356003566925512934> Ban Totals\n${details}`))
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent('### <:ban:1356003566925512934> Ban Totals'))
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId('quota_quests')
@@ -265,10 +265,11 @@ module.exports = {
                             .setStyle(ButtonStyle.Secondary)
                     )
             )
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(details))
             .addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(SeparatorSpacingSize.Large))
             .addSectionComponents(
                 new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 📊 Averages\n${averages}`))
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 📊 Averages'))
                     .setButtonAccessory(
                         new ButtonBuilder()
                             .setCustomId(adminView ? `quota_admin_bans:${interaction.user.id}:${moderator.id}` : 'quota_recent_bans')
@@ -276,6 +277,7 @@ module.exports = {
                             .setStyle(ButtonStyle.Secondary)
                     )
             )
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(averages))
             .addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(SeparatorSpacingSize.Large))
             .addTextDisplayComponents(new TextDisplayBuilder()
                 .setContent(`### <:performance:1356003575758589972> Mod Performance\n${performance.join('\n\n')}`));
