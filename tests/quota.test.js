@@ -56,7 +56,7 @@ test('/performance displays the requested statistics privately and retains both 
         'Average monthly bans: **0**'
     ].join('\n'));
     assert.equal(container.components[3].content,
-        '### <:performance:1356003575758589972> Mod Performance\n**Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Weekly Average vs This Week');
+        '### <:performance:1356003575758589972> Mod Performance\n**Weekly**\n**Weekly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Week vs This Week\n**Weekly Average:** `Neutral Performance` — `0` -> `0`\n-# Weekly Average vs This Week\n\n**Monthly**\n**Monthly Bans:** `Neutral Performance` — `0` -> `0`\n-# Last Month vs This Month\n**Monthly Average:** `Neutral Performance` — `0` -> `0`\n-# Monthly Average vs This Month');
     assert.equal(section.accessory.custom_id, 'quota_quests');
     assert.equal(section.accessory.label, 'Quests');
     assert.equal(container.components[2].accessory.custom_id, 'quota_recent_bans');
@@ -91,8 +91,8 @@ test('/performance compares current bans with the entire previous month', async 
             interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async value => { payload = value; } }
         });
         const performance = payload.components[0].toJSON().components[3].content;
-        assert.ok(performance.includes(`\`${expected}\``));
-        assert.ok(performance.includes(`\`${previousCount}\` -> \`${current}\``));
+        assert.ok(performance.includes(`**Monthly Bans:** \`${expected}\``));
+        assert.match(performance, new RegExp(`\\*\\*Monthly Bans:\\*\\* [^\\n]*\`${previousCount}\` -> \`${current}\``));
     }
 });
 
@@ -115,7 +115,29 @@ test('/performance compares this week with the unrounded all-time weekly average
         interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
     });
     const content = response.components[0].toJSON().components[3].content;
+    assert.match(content, /\*\*Weekly Bans:\*\* `Good Performance` \(\+100\.00%\) — `1` -> `2`/);
     assert.match(content, /\*\*Weekly Average:\*\* `Increased Performance` \(\+50\.00%\) — `1` -> `2`/);
+});
+
+test('/performance compares this month with the unrounded all-time monthly average', async () => {
+    const now = new Date();
+    const { year, month } = stats.getMonthRange(now);
+    const client = fixture({});
+    const base = { moderatorId, action: 'ban', source: 'trello_blacklist', blacklistType: 'Blacklist' };
+    client.logs.push(
+        { ...base, userId: 'current1', timestamp: now.toISOString() },
+        { ...base, userId: 'current2', timestamp: now.toISOString() },
+        { ...base, userId: 'previous', timestamp: new Date(Date.UTC(year, month - 1, 15, 12)).toISOString() },
+        { ...base, userId: 'earlier', timestamp: new Date(Date.UTC(year, month - 2, 15, 12)).toISOString() }
+    );
+    let response;
+    await quota.executeInteraction({
+        client,
+        interaction: { guild: { id: guildId }, user: { id: moderatorId }, reply: async payload => { response = payload; } }
+    });
+    const content = response.components[0].toJSON().components[3].content;
+    assert.match(content, /\*\*Monthly Bans:\*\* `Good Performance` \(\+100\.00%\) — `1` -> `2`/);
+    assert.match(content, /\*\*Monthly Average:\*\* `Increased Performance` \(\+50\.00%\) — `1` -> `2`/);
 });
 
 test('weekly performance uses its own continuous rating thresholds', () => {
@@ -132,6 +154,7 @@ test('weekly performance uses its own continuous rating thresholds', () => {
     }
     assert.deepEqual(quota.getWeeklyPerformance(0, 0), { label: 'Neutral Performance', change: null });
     assert.deepEqual(quota.getWeeklyPerformance(1, 0), { label: 'No weekly average comparison', change: null });
+    assert.deepEqual(quota.getWeeklyPerformance(1, 0, 'monthly'), { label: 'No monthly average comparison', change: null });
     assert.equal(quota.getWeeklyPerformance(1, 100000).label, 'Decreased Performance');
 });
 
@@ -162,6 +185,7 @@ test('performance tiers cover requested thresholds, gaps, and zero baselines', (
     }
     assert.deepEqual(quota.getPerformance(0, 0), { label: 'Neutral Performance', change: null });
     assert.deepEqual(quota.getPerformance(1, 0), { label: 'No previous-month comparison', change: null });
+    assert.deepEqual(quota.getPerformance(1, 0, 'week'), { label: 'No previous-week comparison', change: null });
     assert.deepEqual(quota.getPerformance(1, 3), { label: 'Highly Underperforming', change: -66.67 });
 });
 
@@ -184,7 +208,7 @@ test('quota uses Eastern calendar periods, unique monthly bans, and no overrides
     const before = structuredClone(logs);
     const result = quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-04T06:00:00Z'));
     assert.deepEqual(result, {
-        thisWeek: 0, thisMonth: 2, lastMonth: 2, allMods: 3,
+        thisWeek: 0, lastWeek: 4, thisMonth: 2, lastMonth: 2, allMods: 3,
         daily: 4 / 8, weekly: 4 / 2, monthly: 4 / 2
     });
     assert.deepEqual(logs, before);
@@ -204,7 +228,7 @@ test('quota averages include inactive periods and zero-bans moderators', () => {
     assert.equal(result.monthly, 1 / 2);
     assert.equal(result.lastMonth, 1);
     assert.deepEqual(quota.getQuotaStatistics(client, logs, otherId, now), {
-        thisWeek: 0, thisMonth: 0, lastMonth: 0, allMods: 0, daily: 0, weekly: 0, monthly: 0
+        thisWeek: 0, lastWeek: 0, thisMonth: 0, lastMonth: 0, allMods: 0, daily: 0, weekly: 0, monthly: 0
     });
 });
 
@@ -218,8 +242,11 @@ test('weekly performance counts the Eastern Monday-to-Sunday week across months'
     ];
     const result = quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-03T12:00:00Z'));
     assert.equal(result.thisWeek, 2);
+    assert.equal(result.lastWeek, 1);
     assert.equal(result.weekly, 1.5);
-    assert.equal(quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-04T05:00:00Z')).thisWeek, 0);
+    const nextWeek = quota.getQuotaStatistics(client, logs, moderatorId, new Date('2027-01-04T05:00:00Z'));
+    assert.equal(nextWeek.thisWeek, 0);
+    assert.equal(nextWeek.lastWeek, 2);
 });
 
 test('/performance renders recorded bans rather than manual overrides', async () => {

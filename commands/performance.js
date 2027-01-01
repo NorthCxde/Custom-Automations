@@ -28,9 +28,9 @@ const INCREASE_TIERS = [
     [1100, Infinity, 'Perfect Performance']
 ];
 
-function getPerformance(current, previous) {
+function getPerformance(current, previous, period = 'month') {
     if (previous === 0) {
-        return { label: current === 0 ? 'Neutral Performance' : 'No previous-month comparison', change: null };
+        return { label: current === 0 ? 'Neutral Performance' : `No previous-${period} comparison`, change: null };
     }
     const change = Math.round(((current - previous) / previous) * 10000) / 100;
     const amount = Math.abs(change);
@@ -47,9 +47,9 @@ function getPerformance(current, previous) {
     return { label: best[2], change };
 }
 
-function getWeeklyPerformance(current, average) {
+function getWeeklyPerformance(current, average, period = 'weekly') {
     if (average === 0) {
-        return { label: current === 0 ? 'Neutral Performance' : 'No weekly average comparison', change: null };
+        return { label: current === 0 ? 'Neutral Performance' : `No ${period} average comparison`, change: null };
     }
     const rawChange = ((current - average) / average) * 100;
     const change = Math.round(rawChange * 100) / 100;
@@ -98,6 +98,7 @@ function getQuotaStatistics(client, logs, moderatorId, now = new Date()) {
     const total = own.length;
     return {
         thisWeek: own.filter(entry => entry.calendar.week === today.week).length,
+        lastWeek: own.filter(entry => entry.calendar.week === today.week - 1).length,
         thisMonth: own.filter(entry => entry.calendar.month === today.month).length,
         lastMonth: own.filter(entry => entry.calendar.month === today.month - 1).length,
         allMods: [...entries.values()].filter(entry => entry.calendar.month === today.month).length,
@@ -179,8 +180,10 @@ async function buildMonthlyBansPayload(client, guildId, moderatorId, year, month
 
 function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
     const statistics = getQuotaStatistics(client, logs, user.id, now);
-    const performance = getPerformance(statistics.thisMonth, statistics.lastMonth);
-    const averagePerformance = getWeeklyPerformance(statistics.thisWeek, statistics.weekly);
+    const weeklyBans = getPerformance(statistics.thisWeek, statistics.lastWeek, 'week');
+    const weeklyAverage = getWeeklyPerformance(statistics.thisWeek, statistics.weekly);
+    const monthlyBans = getPerformance(statistics.thisMonth, statistics.lastMonth);
+    const monthlyAverage = getWeeklyPerformance(statistics.thisMonth, statistics.monthly, 'monthly');
     const formatChange = result => result.change === null ? '' : ` (${result.change > 0 ? '+' : ''}${result.change.toFixed(2)}%)`;
     const monthLabel = now.toLocaleDateString('en-US', {
         month: 'long',
@@ -199,10 +202,17 @@ function buildQuotaEmbed(client, guildId, user, logs, now = new Date()) {
             `Average weekly bans: **${statistics.weekly.toFixed(0)}**`,
             `Average monthly bans: **${statistics.monthly.toFixed(0)}**`,
             '',
-            `**Bans:** \`${performance.label}\`${formatChange(performance)} — \`${statistics.lastMonth}\` -> \`${statistics.thisMonth}\``,
+            '**Weekly**',
+            `**Weekly Bans:** \`${weeklyBans.label}\`${formatChange(weeklyBans)} — \`${statistics.lastWeek}\` -> \`${statistics.thisWeek}\``,
+            '-# Last Week vs This Week',
+            `**Weekly Average:** \`${weeklyAverage.label}\`${formatChange(weeklyAverage)} — \`${statistics.weekly.toFixed(0)}\` -> \`${statistics.thisWeek}\``,
+            '-# Weekly Average vs This Week',
+            '',
+            '**Monthly**',
+            `**Monthly Bans:** \`${monthlyBans.label}\`${formatChange(monthlyBans)} — \`${statistics.lastMonth}\` -> \`${statistics.thisMonth}\``,
             '-# Last Month vs This Month',
-            `**Weekly Average:** \`${averagePerformance.label}\`${formatChange(averagePerformance)} — \`${statistics.weekly.toFixed(0)}\` -> \`${statistics.thisWeek}\``,
-            '-# Weekly Average vs This Week'
+            `**Monthly Average:** \`${monthlyAverage.label}\`${formatChange(monthlyAverage)} — \`${statistics.monthly.toFixed(0)}\` -> \`${statistics.thisMonth}\``,
+            '-# Monthly Average vs This Month'
         ].join('\n'));
 }
 
@@ -225,7 +235,7 @@ module.exports = {
         }
         const now = new Date();
         const embed = buildQuotaEmbed(client, interaction.guild.id, moderator, client.getModLogs(interaction.guild.id), now).toJSON();
-        const [details, averages, performance] = embed.description.split('\n\n');
+        const [details, averages, ...performance] = embed.description.split('\n\n');
         const monthName = now.toLocaleDateString('en-US', { month: 'long', timeZone: 'America/New_York' });
         const container = new ContainerBuilder()
             .setAccentColor(embed.color)
@@ -251,7 +261,7 @@ module.exports = {
                     )
             )
             .addTextDisplayComponents(new TextDisplayBuilder()
-                .setContent(`### <:performance:1356003575758589972> Mod Performance\n${performance}`));
+                .setContent(`### <:performance:1356003575758589972> Mod Performance\n${performance.join('\n\n')}`));
         return interaction.reply({
             components: [container],
             flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
